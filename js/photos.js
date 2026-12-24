@@ -68,7 +68,7 @@ function heic(buf) {
     } catch { fail(); }
   });
 }
-async function draw(file) {
+export async function draw(file) {
   try { return await createImageBitmap(file); } catch { /* Some browsers open a type only as an image element. */ }
   const src = URL.createObjectURL(file), i = new Image();
   try { i.src = src; await i.decode(); return i; } catch { /* Try the bundled reader. */ } finally { setTimeout(() => URL.revokeObjectURL(src), 1000); }
@@ -80,16 +80,20 @@ export async function add(file) {
   if (/^video\//.test(file.type) || /\.(mov|mp4|m4v|webm)$/i.test(file.name)) return addClip(file);
   return keep(await draw(file));
 }
-async function keep(pic) {
-  const w = pic.videoWidth || pic.naturalWidth || pic.width, t = pic.videoHeight || pic.naturalHeight || pic.height, k = Math.min(1, LONG / Math.max(w, t));
+// Redraws a photo, which leaves its location and camera data behind.
+export async function redraw(pic, long = LONG, quality = .85) {
+  const w = pic.videoWidth || pic.naturalWidth || pic.width, t = pic.videoHeight || pic.naturalHeight || pic.height, k = Math.min(1, long / Math.max(w, t));
   const c = h('canvas', { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(t * k)) }), g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(pic, 0, 0, c.width, c.height);
   pic.close?.();
-  const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .85));
+  const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', quality));
   if (!blob || blob.type !== 'image/jpeg') throw new Error('That photo is too large for this device.');
-  const id = uid();
-  await put(id, await blob.arrayBuffer());
-  return { photo: id, w: c.width, h: c.height };
+  return { data: bare(await blob.arrayBuffer()), w: c.width, h: c.height, canvas: c };
+}
+async function keep(pic) {
+  const { data, w, h } = await redraw(pic), id = uid();
+  await put(id, data);
+  return { photo: id, w, h };
 }
 
 // Screen recordings keep their picture as it is. The parts of the file that can hold a location or device details are blanked.

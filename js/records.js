@@ -1,9 +1,9 @@
-// Records behind the lock. Until the encrypted vault is built, everything here is practice and stays in memory only.
+// Records while they are unlocked. They live in memory only, and locker.js keeps the encrypted copy.
 import { uid } from './ui.js';
 import * as store from './store.js';
 
 let given = null;
-export const vault = { open: false, practice: true, demo: false, records: [], me: null, get form() { return given || store.get('library')?.form || null; } };
+export const vault = { open: false, demo: false, handed: null, records: [], me: null, get practice() { return this.demo; }, get form() { return given || store.get('library')?.form || null; } };
 export const loadForm = f => { given = f; };
 export const now = () => new Date().toISOString();
 export const when = t => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
@@ -18,11 +18,14 @@ export function adultOn(dob, date) {
   return `${+dob.slice(0, 4) + 18}`.padStart(4, '0') + dob.slice(4) <= date;
 }
 export const idValidOn = (expiry, date) => !!expiry && !!date && expiry >= date;
+// An ID check covers exactly the details that were checked. Changing any of them undoes it.
+export const idFacts = r => JSON.stringify([r.legal, r.dob, r.idType, r.idIssuer, r.idNumber, r.idExpiry, r.front, r.back].map(x => x ?? ''));
+export const idChecked = r => !!r.checked && r.checked.of === idFacts(r);
 // The four things every performer needs. There is no way to skip one.
 export function checks(r) {
   const d = filmDate(r);
   return [
-    { ok: !!r.checked, text: 'Original ID checked', fix: r.sentAt ? 'Check the original ID' : 'Waiting for their details' },
+    { ok: idChecked(r), text: 'Original ID checked', fix: r.checked ? 'Details changed after the check, so check it again' : r.sentAt ? 'Check the original ID' : 'Waiting for their details' },
     { ok: adultOn(r.dob, d), text: '18 or older on the filming date', fix: !r.dob ? 'No date of birth yet' : !d ? 'Set the filming date' : 'Under 18 on the filming date' },
     { ok: idValidOn(r.idExpiry, d), text: 'ID valid on the filming date', fix: !r.idExpiry ? 'No ID yet' : !d ? 'Set the filming date' : 'ID expires before filming' },
     { ok: !!(r.signed && r.countersigned) && r.answers.date === d, text: 'Release signed by both of you', fix: !r.signed ? 'Needs their signature' : !r.countersigned ? 'Needs your signature' : 'The signed release is for a different filming date, so make a new version' },
@@ -36,7 +39,7 @@ export function clearToFilm(doc) {
 // A co-star's No is kept on the shot itself, by record id only, so it still blocks the shot while the records are locked.
 export function applyAnswers(r) {
   const doc = shootOf(r);
-  if (!doc || r.me || !vault.demo) return; // Practice answers never reach a real plan.
+  if (!doc || r.me) return;
   for (const x of doc.shots) {
     const no = r.shots[x.id] === 'no';
     x.no = (x.no || []).filter(id => id !== r.id).concat(no ? r.id : []);
@@ -46,6 +49,12 @@ export function applyAnswers(r) {
 }
 export const saidNo = x => [...new Set([...(x.no || []), ...vault.records.filter(r => !r.me && r.sentAt && !r.replaced && r.shots[x.id] === 'no').map(r => r.id)])];
 export const blocks = x => saidNo(x).filter(id => !(x.without || []).includes(id));
+export function saidNoGone(r) {
+  const doc = shootOf(r);
+  if (!doc?.shots.some(x => x.no?.includes(r.id))) return;
+  for (const x of doc.shots) for (const k of ['no', 'without']) if (x[k]) x[k] = x[k].filter(id => id !== r.id);
+  store.save(doc);
+}
 export const whoIs = id => { const r = vault.open && vault.records.find(q => q.id === id); return r ? r.legal || r.invitee : 'a co-star'; };
 export function log(r, text) { r.changed = now(); r.history.unshift({ at: r.changed, text }); }
 export const keepUntil = r => { const d = new Date(r.changed); d.setFullYear(d.getFullYear() + 7); return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); };
@@ -71,6 +80,7 @@ export function seed(doc) {
   j.drafts = { pay: base.pay, takedown: base.takedown };
   if (doc.shots[1]) j.shots[doc.shots[1].id] = 'talk';
   const old = invite({ id: 'earlier', name: 'Earlier sample shoot', date: '2026-11-14' }, full({ invitee: 'Casey', legal: 'Casey Placeholder', others: 'Cass Stage', dob: '1990-01-05', idNumber: 'SAMPLE-0003', countersigned: { image: b, at: t, initials: 'AS' }, checked: { at: t, by: 'Alex Sample', image: b }, files: [{ name: 'earlier-sample-clip.mov', hash: 'a3f1c09e…77d2', links: 'https://example.com/post/1' }] }));
+  for (const r of [me, old]) r.checked.of = idFacts(r);
   for (const r of [me, j, old]) log(r, 'Details, ID and signed release received');
   for (const r of [me, old]) { log(r, 'Original ID checked by Alex Sample'); log(r, 'Release version 1 signed by both and locked'); }
   vault.me = 'Alex Sample';
