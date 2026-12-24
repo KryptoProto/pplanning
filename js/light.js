@@ -7,7 +7,12 @@ const SUBJECT = .8, CEILING = 2.4, FT = .3048, GRID = 50, ROWS = 49, SOFT_BEAM =
 export const ROOM = { width: 15, walls: 'Light', balance: 5600, show: true };
 const WALLS = { Light: .75, Medium: .45, Dark: .12 };
 export const room = () => ({ ...ROOM, ...library().room });
-export const gearSpec = g => ({ lux: g?.lux ?? (g?.lux05 ? g.lux05 / 4 : 1000), lux05: g?.lux05 ?? null, tempMin: g?.tempMin ?? 2500, tempMax: g?.tempMax ?? 10000, beam: g?.beam ?? 70, lumens: g?.lumens ?? 1600, rgbOut: g?.rgbOut ?? 35 });
+// A light with no lux reading is worked out from its lumens, or failing that from its watts at a typical 90 lumens each.
+const fromLumens = g => { const lm = g?.lumens ?? (g?.watts ? g.watts * 90 : 0); return lm ? lm * (power(g.beam ?? 70) + 1) / (2 * Math.PI) : 1000; };
+export const gearSpec = g => {
+  const lo = g?.tempMin ?? 2500, hi = g?.tempMax ?? 10000, tone = g?.tone ?? 'rgb';
+  return { lux: g?.lux ?? (g?.lux05 ? g.lux05 / 4 : fromLumens(g)), lux05: g?.lux05 ?? null, tempMin: Math.min(lo, hi), tempMax: tone === 'one' ? Math.min(lo, hi) : Math.max(lo, hi), beam: g?.beam ?? 70, lumens: g?.lumens ?? (g?.watts ? g.watts * 90 : 1600), rgbOut: g?.rgbOut ?? 35, powMin: g?.powMin ?? 0, tone };
+};
 
 const WORDS = [['red-orange', '#ff4a1c'], ['pale blue', '#9fd0ff'], ['deep blue', '#1f3dff'], ['magenta', '#ff2fb4'], ['violet', '#8b3dff'], ['purple', '#a03dff'], ['amber', '#ffa63d'], ['orange', '#ff8a1f'], ['pink', '#ff5fa8'], ['teal', '#12b5a8'], ['green', '#2fe05a'], ['blue', '#3f6dff'], ['red', '#ff2a1c']];
 const K = /\b(\d{4,5})\s*K\b/i, RGB = /\bRGB\s*(\d{1,3})\D(\d{1,3})\D(\d{1,3})/i, PCT = /(\d+(?:\.\d+)?)(?:\s*[–-]\s*(\d+(?:\.\d+)?))?\s*%/;
@@ -26,9 +31,9 @@ export function lightState(l, gear) {
   const t = l.text || '', r = readText(t), word = WORDS.find(([w]) => t.toLowerCase().includes(w));
   const spec = gearSpec(gear);
   return {
-    mode: l.mode ?? r.mode ?? 'rgb', temp: Math.max(spec.tempMin, Math.min(spec.tempMax, l.temp ?? r.temp ?? 5600)),
+    mode: spec.tone === 'rgb' ? l.mode ?? r.mode ?? 'rgb' : 'white', temp: Math.max(spec.tempMin, Math.min(spec.tempMax, l.temp ?? r.temp ?? 5600)),
     color: l.mode ? l.color : r.color ?? (gear?.type === 'room' && word ? word[1] : l.color),
-    power: l.power ?? r.power ?? (/\blow\b/i.test(t) ? 10 : 50),
+    power: Math.max(spec.powMin, l.power ?? r.power ?? (/\blow\b/i.test(t) ? 10 : 50)),
     soft: l.soft ?? (/through|diffus|softbox/i.test(t) || (/bounc/i.test(t) && !atWall(l))),
     height: l.height ?? 5.5,
   };

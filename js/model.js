@@ -1,7 +1,8 @@
 import { uid, safeUrl, listText, plural } from './ui.js';
 import * as store from './store.js';
+import { TYPES, NUMBERS, WORDS, TONES, usesPhone, lensOf, cameraOf } from './gear.js';
 import { isPhoto, pack, unpack, usedIn } from './photos.js';
-export const FORMAT = 'shoot-planner', FORMAT_VERSION = 1;
+export const FORMAT = 'shoot-planner', FORMAT_VERSION = 2; // 2 added cameras, lenses and light limits.
 
 export const library = () => store.get('library') || { id: 'library', kind: 'library', gear: [], looks: [] };
 // Furniture for the room diagram. `turn` counts quarter turns; at 0 the back is toward the top wall.
@@ -16,8 +17,10 @@ export const FURNITURE = {
 export const furnish = type => ({ id: uid(), color: null, turn: 0, ...FURNITURE[type] });
 export const canTurn = p => p.type === 'chair' || p.type === 'sofa';
 export const START = { x: 50, y: 36 }; // Every starting piece sits around this point.
+// With a single camera saved, new shots use it.
+const firstCamera = () => { const c = library().gear.filter(g => g.type === 'camera' || g.type === 'phone'), l = library().gear.filter(g => g.type === 'lens'); return { cam: c.length === 1 ? c[0].id : null, glass: c.length === 1 && c[0].type === 'camera' && l.length === 1 ? l[0].id : null }; };
 export const newShot = (start = 'bed') => ({
-  id: uid(), name: '', framing: 'Horizontal', lens: '1x', minutes: 3, use: '', camera: '', match: '', care: '',
+  id: uid(), name: '', framing: 'Horizontal', lens: '1x', ...firstCamera(), minutes: 3, use: '', camera: '', match: '', care: '',
   look: null, refs: [], done: false, lights: [],
   phone: { x: 50, y: 80, tx: START.x, ty: START.y },
   cams: [], props: [furnish(start)],
@@ -51,7 +54,7 @@ export function rowText(doc, row) {
 export const cameras = x => [['phone', x.phone], ...(x.cams || []).map(c => [c.id, c])];
 export const lightsOn = shot => shot.lights.filter(l => l.on);
 export function shotMissing(x) {
-  return [!x.name && 'a name', !x.lens && 'a lens', !(x.minutes > 0) && 'a record time', !x.camera && 'a phone position', !lightsOn(x).length && 'light settings'].filter(Boolean);
+  return [!x.name && 'a name', x.cam && !cameraOf(x) && 'a camera', (usesPhone(x) ? !x.lens : !lensOf(x)) && 'a lens', !(x.minutes > 0) && 'a record time', !x.camera && `a ${usesPhone(x) ? 'phone' : 'camera'} position`, !lightsOn(x).length && 'light settings'].filter(Boolean);
 }
 export function missing(doc) {
   const out = [];
@@ -95,7 +98,7 @@ export function cleanPlan(d) {
     })),
     refs: arr(d.refs).filter(r => safeUrl(r?.url) || isPhoto(r?.photo) || isPhoto(r?.clip)).map(r => ({ id: key(r.id), title: str(r.title, 200), note: str(r.note), ...(isPhoto(r.clip) && { clip: r.clip, secs: Math.round(num(r.secs, 0, 1e5, 0)), size: Math.round(num(r.size, 0, 1e10, 0)) }), ...(isPhoto(r.photo) ? { photo: r.photo, w: Math.round(num(r.w, 1, 4096, 4)), h: Math.round(num(r.h, 1, 4096, 3)) } : !isPhoto(r.clip) && { url: safeUrl(r.url) }) })),
     shots: arr(d.shots).map(x => ({
-      id: key(x?.id), name: str(x?.name, 200), framing: x?.framing === 'Vertical' ? 'Vertical' : 'Horizontal', lens: str(x?.lens, 10), minutes: num(x?.minutes, 0, 600, 3),
+      id: key(x?.id), name: str(x?.name, 200), framing: x?.framing === 'Vertical' ? 'Vertical' : 'Horizontal', lens: str(x?.lens, 10), cam: str(x?.cam, 80) || null, glass: str(x?.glass, 80) || null, ...(Number.isFinite(x?.focal) && { focal: num(x.focal, 1, 2000) }), minutes: num(x?.minutes, 0, 600, 3),
       use: str(x?.use, 200), camera: str(x?.camera), match: str(x?.match), care: str(x?.care), look: str(x?.look, 80) || null, refs: arr(x?.refs).map(r => str(r, 80)), done: !!x?.done, no: arr(x?.no).map(r => str(r, 80)), without: arr(x?.without).map(r => str(r, 80)),
       lights: arr(x?.lights).map(light),
       phone: { x: num(x?.phone?.x, 0, 100, 20), y: num(x?.phone?.y, 0, 98, 70), tx: num(x?.phone?.tx, 0, 100, 50), ty: num(x?.phone?.ty, 0, 98, 36) },
@@ -106,7 +109,13 @@ export function cleanPlan(d) {
 }
 const cleanLibrary = l => ({
   ...(l?.room && { room: { ...(typeof l.room.show === 'boolean' && { show: l.room.show }), ...(typeof l.room.walls === 'string' && { walls: str(l.room.walls, 20) }), ...['width', 'balance'].reduce((o, k) => optNum(o, l.room, k, k === 'width' ? 5 : 1000, k === 'width' ? 100 : 20000), {}) } }),
-  gear: arr(l?.gear).map(g => [['lux', 1, 200000], ['lux05', 1, 800000], ['tempMin', 1000, 20000], ['tempMax', 1000, 20000], ['beam', 10, 170], ['lumens', 1, 50000], ['rgbOut', 1, 100]].reduce((o, [k, lo, hi]) => optNum(o, g, k, lo, hi), { id: key(g?.id), type: ['stand', 'room', 'other'].includes(g?.type) ? g.type : 'other', mark: str(g?.mark, 2), name: str(g?.name, 100), note: str(g?.note) })),
+  gear: arr(l?.gear).map(g => {
+    const o = { id: key(g?.id), type: Object.hasOwn(TYPES, g?.type) ? g.type : 'other', mark: str(g?.mark, 2), name: str(g?.name, 100), note: str(g?.note) };
+    for (const [k, [lo, hi]] of Object.entries(NUMBERS)) optNum(o, g, k, lo, hi);
+    for (const k of WORDS) if (str(g?.[k])) o[k] = str(g[k], 100);
+    if (Object.hasOwn(TONES, g?.tone)) o.tone = g.tone;
+    return o;
+  }),
   looks: arr(l?.looks).map(k => ({ id: key(k?.id), name: str(k?.name, 100), color: col(k?.color), note: str(k?.note), lights: arr(k?.lights).map(light) })),
 });
 
@@ -134,7 +143,7 @@ export function importFile(text) {
   // Items you already have stay as they are.
   const mine = structuredClone(library());
   for (const k of ['gear', 'looks']) for (const i of lib[k]) if (!mine[k].some(m => m.id === i.id)) mine[k].push(i);
-  for (const g of mine.gear) { const from = lib.gear.find(x => x.id === g.id); for (const k of ['lux', 'lux05', 'tempMin', 'tempMax', 'beam', 'lumens', 'rgbOut']) if (g[k] == null && from?.[k] != null) g[k] = from[k]; }
+  for (const g of mine.gear) { const from = lib.gear.find(x => x.id === g.id); for (const k of [...Object.keys(NUMBERS), ...WORDS, 'tone']) if (g[k] == null && from?.[k] != null) g[k] = from[k]; }
   if (!mine.room && lib.room) mine.room = lib.room;
   store.save(mine);
   return plans;

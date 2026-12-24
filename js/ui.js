@@ -112,6 +112,10 @@ export function choice(label, options, value, set) {
     h('label', null, h('input', { type: 'radio', name, checked: o === value, onchange: () => set(o) }), h('span', null, o)))));
 }
 
+export function select(label, options, value, set) {
+  const id = 'f' + ++fieldNo, el = h('select', { id, onchange: () => set(el.value) }, options.map(([v, t]) => h('option', { value: v, selected: v === value }, t)));
+  return h('div', { class: 'field' }, h('label', { for: id }, label), el);
+}
 export async function saveFile(name, data) {
   const file = new File([JSON.stringify(data, null, 1)], name, { type: 'application/json' });
   if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {

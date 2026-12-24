@@ -116,3 +116,4 @@ article>.r{width:calc(100% - 20px);margin:0 10px;border-radius:20px}.tx{padding:
 .tx .row{margin:0}.tx .tiles{margin:0}.addref{display:inline-flex;margin:0;background:var(--up);border-radius:99px;padding:0 18px;justify-self:start}
 h1+.field{margin-top:18px}.task,.reel,.person,.panel,.lights li,.sort li,.refitem{border-radius:24px}.joinhead,.edhead{border:0}.plan .main{background:var(--amb)}
 nav :focus-visible{outline-color:var(--on);outline-offset:-4px}.track i{background:var(--ink)}
+.kit{display:grid;gap:18px}.kit p{margin:0}.form>.pair{align-items:end}

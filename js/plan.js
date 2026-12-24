@@ -1,6 +1,7 @@
 import { h, longDate, time12, rich, plural, listText, isDark, ask } from './ui.js';
 import * as store from './store.js';
 import { library, missing, rowText, shotRange, shotNo } from './model.js';
+import { isLight, cameraOf, usesPhone, lensText } from './gear.js';
 import { diagram } from './diagram.js';
 import { planMenu } from './home.js';
 import { refStrip } from './refs.js';
@@ -12,7 +13,7 @@ const pencil = (href, what) => h('a', { class: 'edit', href, 'aria-label': `Edit
 
 function lightRows(shot) {
   const lib = library(), used = new Set(shot.lights.map(l => l.gear));
-  const all = [...shot.lights, ...lib.gear.filter(g => g.type !== 'other' && !used.has(g.id)).map(g => ({ gear: g.id, on: false }))];
+  const all = [...shot.lights, ...lib.gear.filter(g => isLight(g) && !used.has(g.id)).map(g => ({ gear: g.id, on: false }))];
   const order = id => lib.gear.findIndex(g => g.id === id);
   return h('ul', { class: 'li' }, all.sort((a, b) => order(a.gear) - order(b.gear)).map(l => {
     const g = lib.gear.find(x => x.id === l.gear) || { name: 'Light no longer in your gear', mark: '?', type: 'stand' };
@@ -61,11 +62,11 @@ export function plan(doc, render) {
   };
   const card = (x, i) => h('article', { id: x.id },
     h('header', null, h('span', { class: 'n' }, i + 1), h('h3', null, x.name || 'Untitled shot'), pencil(base + 'shot/' + x.id, `shot ${i + 1}`)),
-    h('ul', { class: 'chips' }, h('li', { class: 'fr' }, h('i', { class: x.framing === 'Vertical' ? 'v' : 'h' }), x.framing), x.lens && h('li', null, `${x.lens} lens`), x.minutes > 0 && h('li', null, `Record ${x.minutes} min`), x.use && h('li', null, x.use)),
+    h('ul', { class: 'chips' }, h('li', { class: 'fr' }, h('i', { class: x.framing === 'Vertical' ? 'v' : 'h' }), x.framing), x.cam && h('li', null, cameraOf(x)?.name || 'Camera not in your gear'), lensText(x) && h('li', null, lensText(x)), x.minutes > 0 && h('li', null, `Record ${x.minutes} min`), x.use && h('li', null, x.use)),
     shoot && answer(x, i),
     diagram(x, `shot ${i + 1}`),
     h('div', { class: 'tx' },
-      x.camera && h('p', null, h('b', null, x.cams?.length ? 'Camera spot 1' : 'Phone'), x.camera),
+      x.camera && h('p', null, h('b', null, x.cams?.length ? 'Camera spot 1' : usesPhone(x) ? 'Phone' : 'Camera'), x.camera),
       (x.cams || []).map((c, j) => h('p', null, h('b', null, `Camera spot ${j + 2}`), c.note || 'Shown on the diagram')), lightRows(x),
       x.match && h('p', null, h('b', null, 'Match'), rich(x.match)),
       x.care && h('p', { class: 'care' }, h('b', null, 'Take care'), rich(x.care)),
@@ -115,5 +116,5 @@ export function plan(doc, render) {
 export function lookCard(k, use, edit) {
   const lib = library();
   return h('div', { class: 'look', color: k.color }, h('div', { class: 'bar' }, h('h3', null, k.name), edit), use && h('p', null, use), k.note && h('p', null, k.note),
-    h('dl', null, [...k.lights, ...lib.gear.filter(g => g.type !== 'other' && !k.lights.some(l => l.gear === g.id)).map(g => ({ gear: g.id, on: false }))].map(l => [h('dt', null, lib.gear.find(g => g.id === l.gear)?.name || 'Removed light'), h('dd', null, l.on ? l.text : 'Off')])));
+    h('dl', null, [...k.lights, ...lib.gear.filter(g => isLight(g) && !k.lights.some(l => l.gear === g.id)).map(g => ({ gear: g.id, on: false }))].map(l => [h('dt', null, lib.gear.find(g => g.id === l.gear)?.name || 'Removed light'), h('dd', null, l.on ? l.text : 'Off')])));
 }
