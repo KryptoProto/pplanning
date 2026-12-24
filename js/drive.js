@@ -5,6 +5,7 @@ import { uid, toast, ask } from './ui.js';
 import * as photos from './photos.js';
 import * as locker from './locker.js';
 import { shortDate } from './records.js';
+import * as keeper from './keeper.js';
 import { packDoc, unpackDoc, sameDoc, mergeLibrary } from './model.js';
 
 const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.com/upload/drive/v3';
@@ -35,16 +36,23 @@ const plans = () => [...store.all('shoot'), ...store.all('template')];
 export const waiting = () => { const s = link(); return local().filter(d => s.files[d.id]?.rev !== d.rev).length + Object.keys(s.files).filter(id => !store.get(id)).length + [...wanted()].filter(id => photos.held(id) && !s.photos?.[id]?.ok).length + locker.ids().filter(id => !s.vault?.[id]?.ok).length; };
 const say = (phase, text = '') => { status.phase = phase; status.text = text; watching(); };
 
+// Gets a new short code without asking you to sign in again.
+async function renewed(again) {
+  if (!keeper.has()) throw new SignIn();
+  try { await keeper.renew(again); } catch (e) { throw e instanceof keeper.Ended ? new SignIn() : e instanceof keeper.Away ? new Offline() : e; }
+  const t = token();
+  if (!t) throw new SignIn();
+  return t;
+}
 async function call(url, o = {}) {
   for (let go = 0; ; go++) {
-    const t = token();
-    if (!t) throw new SignIn();
+    const t = token() || await renewed();
     let r;
     try { r = await fetch(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(o.wait || 45000), cache: 'no-store' }); }
     catch { throw new Offline(); }
     if (o.answer && (r.ok || [308, 400, 404, 410, 416].includes(r.status))) return r;
     if (r.ok) return o.blob ? r.blob() : o.bytes ? r.arrayBuffer() : o.raw ? r.text() : r.status === 204 ? null : r.json();
-    if (r.status === 401) { sessionStorage.removeItem('planner-token'); throw new SignIn(); }
+    if (r.status === 401) { sessionStorage.removeItem('planner-token'); if (go || !keeper.has()) throw new SignIn(); await renewed(true); continue; }
     if (r.status === 404 && o.maybe) return null;
     if (r.status === 409 && o.exists) return 'exists';
     const why = (await r.json().catch(() => null))?.error?.errors?.[0]?.reason || '';
@@ -256,7 +264,7 @@ async function clips(s, there) {
 }
 export async function getClip(id) {
   if (!navigator.onLine) throw new Error('You’re offline. Try again when you’re connected.');
-  if (!token()) throw new Error('Sign in to Google Drive on the Shoots page first.');
+  if (!token() && !keeper.has()) throw new Error('Sign in to Google Drive on the Shoots page first.');
   try {
     const f = (await list('clip')).find(x => x.appProperties.clip === id);
     if (!f) throw new Error('It isn’t in your Drive yet. Open the planner on the device you added it from.');
@@ -330,10 +338,11 @@ function sendBytes(about, data) {
 
 async function pass() {
   let s = link();
+  if (!token()) await renewed();
   if (checked !== token()) {
     const u = (await call(`${API}/about?fields=user(permissionId,emailAddress)`)).user;
     if (s.account && s.account !== u.permissionId) {
-      if (!await ask({ title: 'Use this Google account instead?', text: `This device was saving to ${s.email}. You signed in as ${u.emailAddress}. Switching saves a copy of every plan on this device to the new account. The old account keeps its files.`, action: 'Switch account' })) { sessionStorage.removeItem('planner-token'); throw new SignIn(); }
+      if (!await ask({ title: 'Use this Google account instead?', text: `This device was saving to ${s.email}. You signed in as ${u.emailAddress}. Switching saves a copy of every plan on this device to the new account. The old account keeps its files.`, action: 'Switch account' })) { sessionStorage.removeItem('planner-token'); await keeper.forget(); throw new SignIn(); }
       status.looked = false;
       s = { ...link(), root: null, dirs: {}, files: {}, photos: {}, vault: {} };
     }
@@ -373,7 +382,7 @@ export function sync() {
   clearTimeout(timer);
   if (!ready || !store.kept) return;
   if (running) { again = true; return running; }
-  if (!token()) return say('signin');
+  if (!token() && !keeper.has()) return say('signin');
   if (!navigator.onLine) return say('offline');
   say('busy');
   running = (async () => {
@@ -398,4 +407,7 @@ export function start(onApplied, onStatus) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
   sync();
 }
-export function disconnect() { sessionStorage.removeItem('planner-token'); sessionStorage.removeItem('planner-account'); checked = ''; status.looked = false; store.drop('sync'); say('signin'); }
+export async function disconnect(all) {
+  await keeper.forget(all);
+  sessionStorage.removeItem('planner-token'); sessionStorage.removeItem('planner-account'); checked = ''; status.looked = false; store.drop('sync'); say('signin');
+}

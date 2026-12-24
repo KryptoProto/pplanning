@@ -15,6 +15,7 @@ export async function open() {
   } catch { kept = false; }
 }
 export const get = id => docs.get(id);
+export const any = () => docs.size > 0;
 export const all = kind => [...docs.values()].filter(d => d.kind === kind);
 
 let heard = () => {}, elsewhere = () => {};

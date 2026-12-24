@@ -79,7 +79,7 @@ export async function openFirst(to, action, render) {
 // Records made on another device have to be found before a new set is started here. This says what that is waiting for.
 function looking() {
   const { phase, text } = drive.status;
-  const [title, why, action, run] = phase === 'signin' ? ['Sign in to Google Drive again', 'Google signs you out after about an hour. The planner needs to check your Drive for records you already have. Then you can set them up here.', 'Sign in again', drive.signIn]
+  const [title, why, action, run] = phase === 'signin' ? ['Sign in to Google Drive again', 'Your sign-in ended. The planner needs to check your Drive for records you already have. Then you can set them up here.', 'Sign in again', drive.signIn]
     : phase === 'offline' ? ['No connection to Google Drive', 'The planner needs to check your Drive for records you already have. It tries again when you’re back online.', 'Try again', drive.sync]
     : phase === 'error' ? ['Google Drive could not be checked', text, 'Try again', drive.sync]
     : ['Checking Google Drive for your records', 'This only takes a moment. You can set up your records right after.'];

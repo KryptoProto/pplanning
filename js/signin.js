@@ -1,27 +1,18 @@
-// Google's sign-in script runs only on this page, so it never shares a page with your plans or records.
-import { GOOGLE_CLIENT_ID, SCOPE } from './config.js';
+// Sends you to Google and finishes when you come back. Nothing of Google's runs inside the planner.
+import { begin, finish } from './keeper.js';
 
 const go = document.getElementById('go'), said = document.getElementById('said'), back = document.getElementById('back');
 const home = './' + (sessionStorage.getItem('planner-back') || '');
 back.href = home;
-const say = t => { said.textContent = t; };
-let client;
+const say = t => { said.textContent = t; }, params = new URLSearchParams(location.search);
 
-const script = document.createElement('script');
-script.src = 'https://accounts.google.com/gsi/client';
-script.onerror = () => say('Google sign-in could not load. Check your connection, then reload this page. Your plans are still on this device.');
-script.onload = () => {
-  client = google.accounts.oauth2.initTokenClient({
-    client_id: GOOGLE_CLIENT_ID, scope: SCOPE, login_hint: sessionStorage.getItem('planner-account') || undefined,
-    callback: r => {
-      if (r.error || !r.access_token) return say('Google did not finish signing you in. Try again.');
-      if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return say('The planner needs the Google Drive box ticked to save your plans. Try again and tick it.');
-      sessionStorage.setItem('planner-token', JSON.stringify({ token: r.access_token, until: Date.now() + (Number(r.expires_in) - 60) * 1000 }));
-      location.replace(home);
-    },
-    error_callback: e => say(e.type === 'popup_failed_to_open' ? 'Your browser blocked the Google window. Allow pop-ups for this site, then try again.' : 'The Google window closed before you finished. Try again when you’re ready.'),
-  });
-  go.disabled = false;
-};
-document.head.append(script);
-go.addEventListener('click', () => { say(''); client.requestAccessToken(); });
+go.addEventListener('click', async () => {
+  go.disabled = true; say('');
+  try { await begin(sessionStorage.getItem('planner-account')); } catch { go.disabled = false; say('This browser blocked the sign-in. Turn off private browsing, then try again.'); }
+});
+addEventListener('pageshow', e => { if (e.persisted) go.disabled = false; });
+if (params.has('code') || params.has('error')) {
+  history.replaceState(null, '', 'signin.html');
+  say('Finishing your sign-in.');
+  try { await finish(params); location.replace(home); } catch (e) { say(e.message); go.textContent = 'Try again'; go.disabled = false; }
+} else go.disabled = false;

@@ -19,8 +19,15 @@ Encrypted records use Argon2id and SHA-256 from [noble-hashes](https://github.co
 
 ## Invitation links
 
-- `worker/` holds a small online inbox for Cloudflare Workers. It uses SQLite-backed Durable Objects and fits the free plan. To use your own, set `SITE` in `worker/wrangler.jsonc`, deploy it, then put its address in `js/config.js` and in the content security policy in `index.html`.
+- `worker/inbox/` holds a small online inbox for Cloudflare Workers. It uses SQLite-backed Durable Objects and fits the free plan. To use your own, set `SITE` in `worker/inbox/wrangler.jsonc`, deploy it, then put its address in `js/config.js` and in the content security policy in `index.html`.
 - The secret part of a link is after the `#`, so browsers never send it. It makes the key for the invitation and the code that allows sending. The inbox stores only a SHA-256 of each code.
 - Answers and ID photos are locked on the sender's phone to a P-256 key made for that link (ECDH, HKDF-SHA-256, AES-GCM). The matching key stays in the producer's vault, so the link alone can't open what was sent.
 - What arrives is checked against the invitation before it is saved. It is deleted from the inbox once it is saved, and in Google Drive too if that is connected.
 - The first vault to turn links on becomes the only one that can make them.
+
+## Staying signed in to Google Drive
+
+- `worker/signin/` is a small Cloudflare Worker that keeps Google's refresh token, encrypted, and gives signed-in devices short-lived access tokens. It accepts one Google account, set in the `OWNER_EMAIL` secret. The Google client secret goes in the `GOOGLE_SECRET` secret. Neither belongs in this repo.
+- Sign-in uses the authorization code flow with PKCE. Add `https://your-address/signin.html` as an authorized redirect URI in Google Cloud.
+- Each device signs its requests with a P-256 key that the browser won't export. Disconnecting the last device, or all of them, revokes access at Google.
+- New visitors see a page saying the site is private. That is for tidiness only. Nothing private is in this repo or on the site.
