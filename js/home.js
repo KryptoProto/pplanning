@@ -2,7 +2,7 @@ import { h, longDate, today, plural, ask, menu, toast, pickFile, saveFile } from
 import { vault } from './records.js';
 import * as drive from './drive.js';
 import * as store from './store.js';
-import { missing, copyPlan, newPlan, importFile, exportFile, backupFile } from './model.js';
+import { missing, copyPlan, newPlan, importFile, importPhotos, exportFile, backupFile } from './model.js';
 
 export const tabs = here => h('nav', { 'aria-label': 'Main' }, h('div', null,
   [['#/', 'Shoots'], ['#/library', 'Gear and looks'], ...(vault.form ? [['#/records', 'Records']] : [])].map(([to, t]) => h('a', { href: to, 'aria-current': to === here ? 'page' : null }, t))));
@@ -24,7 +24,7 @@ async function blank(kind) {
 async function bring(render) {
   const f = await pickFile();
   if (!f) return;
-  try { const p = importFile(await f.text()); render(); toast(p.length ? `Imported ${plural(p.length, 'plan')}` : 'You already have everything in that file.'); }
+  try { const text = await f.text(), p = importFile(text), bad = await importPhotos(text); await store.flush(); render(); if (bad) return toast(`${plural(bad, 'photo')} in that file could not be read.`); toast(p.length ? `Imported ${plural(p.length, 'plan')}` : 'You already have everything in that file.'); }
   catch (e) { await ask({ title: 'Nothing was imported', text: `${e.message} You chose ${f.name}.`, action: 'Close' }); }
 }
 export function planMenu(doc, render) {
@@ -33,7 +33,7 @@ export function planMenu(doc, render) {
     ['Edit name and date', () => { location.hash = `#/plan/${doc.id}/details`; }],
     ['Duplicate', () => { const d = copyPlan(doc, doc.kind, doc.name + ' copy'); store.save(d); again(); toast(`Created ${d.name}`); }],
     doc.kind === 'shoot' && ['Save as template', () => { const d = copyPlan(doc, 'template', doc.name + ' template'); store.save(d); again(); toast(`Created ${d.name}`); }],
-    ['Export file', () => saveFile(doc.name.replace(/[^\w -]/g, '') + '.json', exportFile(doc))],
+    ['Export file', async () => saveFile(doc.name.replace(/[^\w -]/g, '') + '.json', await exportFile(doc))],
     [doc.archived ? 'Move out of archive' : 'Archive', () => {
       const flip = () => { doc.archived = !doc.archived; store.save(doc); again(); };
       flip(); toast(doc.archived ? 'Archived' : 'Back in your list', 'Undo', flip);
@@ -53,7 +53,7 @@ export function driveBox() {
       drive.linked() && h('button', { class: 'quiet', onclick: async () => { if (await ask({ title: 'Disconnect this device?', text: 'Plans stay on this device and in your Google Drive. They stop updating each other.', action: 'Disconnect' })) drive.disconnect(); } }, 'Disconnect'))];
 }
 async function backUp(render) {
-  if (!await saveFile(`planner-backup-${today()}.json`, backupFile())) return;
+  if (!await saveFile(`planner-backup-${today()}.json`, await backupFile())) return;
   store.save({ ...store.get('last-backup'), id: 'last-backup', kind: 'device', at: today() });
   render();
 }
@@ -95,7 +95,7 @@ export function home(render) {
           h('button', { class: 'main', onclick: () => start(d) }, 'New shoot'), planMenu(d, render)))) : h('p', { class: 'sub' }, 'No templates yet.'),
         h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: () => bring(render) }, 'Import file'), h('button', { class: 'quiet', onclick: () => blank('shoot') }, 'Empty shoot'), h('button', { class: 'quiet', onclick: () => blank('template') }, 'Empty template'))),
       drive.ready && h('section', { id: 'drive' }, driveBox()),
-      h('section', null, h('h2', null, 'Backup'), h('p', { class: 'sub' }, `One file with every plan, template, light and look. ${store.get('last-backup') ? `Last made ${longDate(store.get('last-backup').at)}.` : 'You haven’t made one on this device yet.'} Keep a copy outside Google, such as on your computer. To restore it, use Import file.${vault.form ? ' Records and footage are not in this file.' : ''}`),
+      h('section', null, h('h2', null, 'Backup'), h('p', { class: 'sub' }, `One file with every plan, template, photo, light and look. ${store.get('last-backup') ? `Last made ${longDate(store.get('last-backup').at)}.` : 'You haven’t made one on this device yet.'} Keep a copy outside Google, such as on your computer. To restore it, use Import file.${vault.form ? ' Records and footage are not in this file.' : ''}`),
         h('button', { class: 'quiet', onclick: () => backUp(render) }, 'Back up all plans')),
       old.length > 0 && h('details', { class: 'fold' }, h('summary', null, `Archive (${old.length})`), h('ul', { class: 'plans' }, old.map(row)))),
   ];

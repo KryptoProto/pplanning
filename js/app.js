@@ -1,6 +1,8 @@
 import { toast } from './ui.js';
 import * as store from './store.js';
 import { home, driveBox } from './home.js';
+import * as photos from './photos.js';
+import { refsPage } from './refs.js';
 import * as drive from './drive.js';
 import { plan, jump } from './plan.js';
 import { shotPage } from './shot.js';
@@ -22,6 +24,7 @@ function view() {
   const doc = area === 'plan' && store.get(id);
   if (!doc) return home(render);
   if (part === 'details') return edit.details(doc);
+  if (part === 'refs') return refsPage(doc, render, sub);
   if (part === 'schedule') return edit.schedule(doc, render);
   if (part === 'sections') return edit.sections(doc, render);
   if (part === 'shots') return edit.shots(doc, render);
@@ -38,6 +41,7 @@ function render() {
 addEventListener('hashchange', () => { scrollTo({ top: 0, behavior: 'instant' }); render(); });
 
 await store.open();
+await photos.open([...store.all('shoot'), ...store.all('template')]);
 render();
 drive.start(render, () => document.getElementById('drive')?.replaceChildren(...driveBox().filter(Boolean)));
 store.otherTab(render);

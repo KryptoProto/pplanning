@@ -1,8 +1,9 @@
-import { h, longDate, time12, rich, plural, listText, safeUrl, isDark, ask } from './ui.js';
+import { h, longDate, time12, rich, plural, listText, isDark, ask } from './ui.js';
 import * as store from './store.js';
 import { library, missing, rowText, shotRange, shotNo } from './model.js';
 import { diagram } from './diagram.js';
 import { planMenu } from './home.js';
+import { refStrip } from './refs.js';
 import { clearBox } from './vault.js';
 import { vault, blocks, whoIs } from './records.js';
 
@@ -68,7 +69,7 @@ export function plan(doc, render) {
       (x.cams || []).map((c, j) => h('p', null, h('b', null, `Camera spot ${j + 2}`), c.note || 'Shown on the diagram')), lightRows(x),
       x.match && h('p', null, h('b', null, 'Match'), rich(x.match)),
       x.care && h('p', { class: 'care' }, h('b', null, 'Take care'), rich(x.care)),
-      x.refs.map(id => doc.refs.find(r => r.id === id)).filter(r => r && safeUrl(r.url)).map(r => h('a', { class: 'btn', href: safeUrl(r.url), target: '_blank', rel: 'noopener noreferrer' }, `Open ${r.title || 'reference'}`)),
+      refStrip(x.refs.map(id => doc.refs.find(r => r.id === id)).filter(Boolean)),
       shoot && h('label', { class: 'done' }, h('input', { type: 'checkbox', checked: x.done, disabled: !x.done && blocks(x).length > 0, onchange: e => { x.done = e.target.checked; store.save(doc); chips.get(x.id).classList.toggle('ok', x.done); count(); } }), `Shot ${i + 1} filmed`)));
 
   // Anything scheduled between two runs of shots shows as a break between their cards.
@@ -100,6 +101,7 @@ export function plan(doc, render) {
     h('main', null,
       h('div', { class: 'band two' }, firstCheck.map(section), firstNotes.map(section),
         h('a', { class: 'quiet add', href: base + 'sections' }, 'Add or reorder lists')),
+      h('section', { class: 'band wine', id: 'refs' }, h('div', { class: 'bar' }, h('h2', null, 'References'), pencil(base + 'refs', 'references')), doc.refs.length ? refStrip(doc.refs) : h('p', { class: 'sub' }, 'Links and photos to copy the look from.')),
       h('section', { class: 'band deep', id: 'shots' },
         h('div', { class: 'bar' }, h('h2', null, plural(doc.shots.length, 'shot')), h('a', { class: 'edit', href: base + 'shots' }, 'Add or reorder')),
         doc.shots.length > 0 && h('p', { class: 'sub' }, `Each diagram shows the room from above${doc.shots.some(x => x.props.some(p => p.type === 'bed')) ? ', with the headboard at the top' : ''}. The blue block is the camera, the numbered circles are lights and the dashed circle is the focus point. Not to scale.`),

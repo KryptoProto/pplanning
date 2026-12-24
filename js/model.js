@@ -1,5 +1,6 @@
 import { uid, safeUrl, listText, plural } from './ui.js';
 import * as store from './store.js';
+import { isPhoto, pack, unpack, usedIn } from './photos.js';
 export const FORMAT = 'shoot-planner', FORMAT_VERSION = 1;
 
 export const library = () => store.get('library') || { id: 'library', kind: 'library', gear: [], looks: [] };
@@ -92,7 +93,7 @@ export function cleanPlan(d) {
       id: key(x?.id), type: ['check', 'notes', 'steps'].includes(x?.type) ? x.type : 'notes', title: str(x?.title, 200), intro: str(x?.intro), outro: str(x?.outro), before: !!x?.before,
       items: arr(x?.items).map(i => ({ id: key(i?.id), text: str(i?.text), when: str(i?.when, 80), title: str(i?.title, 300), done: !!i?.done })),
     })),
-    refs: arr(d.refs).filter(r => safeUrl(r?.url)).map(r => ({ id: key(r.id), title: str(r.title, 200), url: safeUrl(r.url) })),
+    refs: arr(d.refs).filter(r => safeUrl(r?.url) || isPhoto(r?.photo)).map(r => ({ id: key(r.id), title: str(r.title, 200), note: str(r.note), ...(isPhoto(r.photo) ? { photo: r.photo, w: Math.round(num(r.w, 1, 4096, 4)), h: Math.round(num(r.h, 1, 4096, 3)) } : { url: safeUrl(r.url) }) })),
     shots: arr(d.shots).map(x => ({
       id: key(x?.id), name: str(x?.name, 200), framing: x?.framing === 'Vertical' ? 'Vertical' : 'Horizontal', lens: str(x?.lens, 10), minutes: num(x?.minutes, 0, 600, 3),
       use: str(x?.use, 200), camera: str(x?.camera), match: str(x?.match), care: str(x?.care), look: str(x?.look, 80) || null, refs: arr(x?.refs).map(r => str(r, 80)), done: !!x?.done, no: arr(x?.no).map(r => str(r, 80)), without: arr(x?.without).map(r => str(r, 80)),
@@ -119,7 +120,9 @@ function restored(d) {
   p.name += ' (from backup)';
   return p;
 }
-export const backupFile = () => ({ format: FORMAT, formatVersion: FORMAT_VERSION, backup: true, made: new Date().toISOString(), plans: [...store.all('shoot'), ...store.all('template')], library: { gear: library().gear, looks: library().looks, room: library().room } });
+export const backupFile = async () => ({ format: FORMAT, formatVersion: FORMAT_VERSION, backup: true, made: new Date().toISOString(), plans: [...store.all('shoot'), ...store.all('template')], library: { gear: library().gear, looks: library().looks, room: library().room }, photos: await pack(usedIn([...store.all('shoot'), ...store.all('template')])) });
+// Photos come in after the plans that use them.
+export const importPhotos = text => unpack(JSON.parse(text).photos, usedIn([...store.all('shoot'), ...store.all('template')]));
 
 export function importFile(text) {
   let f;
@@ -160,4 +163,4 @@ export function mergeLibrary(main, other) {
   out.room ||= other.room;
   return out;
 }
-export const exportFile = plan => ({ format: FORMAT, formatVersion: FORMAT_VERSION, plans: [plan], library: { gear: library().gear, looks: library().looks } });
+export const exportFile = async plan => ({ format: FORMAT, formatVersion: FORMAT_VERSION, plans: [plan], library: { gear: library().gear, looks: library().looks }, photos: await pack(usedIn([plan])) });

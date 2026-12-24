@@ -33,10 +33,12 @@ if (tabs) tabs.onmessage = async ({ data }) => {
     else if (old) { for (const k of Object.keys(old)) delete old[k]; Object.assign(old, d); } else docs.set(id, d);
     any ||= id !== 'sync';
   }
-  if (any) elsewhere();
+  if (any) { clearTimeout(timer); timer = setTimeout(() => elsewhere(), 200); }
 };
 export const listen = f => { heard = f; };
-export function put(doc) { docs.set(doc.id, doc); dirty.add(doc.id); clearTimeout(timer); timer = setTimeout(flush, 250); }
+// Written straight away, because a page that is closing can't finish a write.
+let queued = false, writing = Promise.resolve();
+export function put(doc) { docs.set(doc.id, doc); dirty.add(doc.id); if (!queued) { queued = true; queueMicrotask(flush); } }
 export function save(doc) {
   doc.rev = (doc.rev || 0) + 1;
   doc.updated = new Date().toISOString();
@@ -51,15 +53,17 @@ export function replace(doc) {
 }
 export function drop(id) { docs.delete(id); dirty.add(id); return flush(); }
 export function remove(id) { const p = drop(id); heard(); return p; }
-export async function flush() {
-  clearTimeout(timer);
+export function flush() { queued = false; const p = write(); writing = Promise.all([writing, p]); return writing; }
+async function write() {
   if (!db || !dirty.size) return;
   const ids = [...dirty];
   dirty.clear();
   try {
     const t = db.transaction('docs', 'readwrite'), st = t.objectStore('docs');
     for (const id of ids) docs.has(id) ? st.put(docs.get(id)) : st.delete(id);
-    await new Promise((ok, no) => { t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error); });
+    const end = new Promise((ok, no) => { t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error); });
+    t.commit?.();
+    await end;
     tabs?.postMessage(ids);
   } catch {
     ids.forEach(i => dirty.add(i));

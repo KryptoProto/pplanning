@@ -3,6 +3,7 @@ import * as store from './store.js';
 import { library, furnish, canTurn, cameras, FURNITURE, START } from './model.js';
 import { dragDiagram, diagram, inFrame, mirror, quarterTurn } from './diagram.js';
 import { frame } from './edit.js';
+import { refPicker } from './refs.js';
 import { gearSpec, lightState, readText, writeText, fromHex, toHex, estimate, room } from './light.js';
 
 const spots = [[16, 62], [84, 62], [10, 36], [90, 36], [16, 88]];
@@ -166,6 +167,7 @@ export function shotPage(doc, x, render) {
     h('h2', null, 'Lights'),
     lib.looks.length > 0 && h('div', { class: 'row' }, lib.looks.map(k => h('button', { type: 'button', class: 'lookbtn', color: k.color, onclick: () => applyLook(k) }, `Use ${k.name}`))),
     lightBox,
+    h('h2', null, 'References'), refPicker(doc, x, save),
     h('h2', null, 'Notes'),
     field('What to match', x.match, v => { x.match = v; save(); }, { rows: 3 }),
     field('Take care', x.care, v => { x.care = v; save(); }, { rows: 2, hint: 'Safety or comfort notes. These stand out on the card.' }),

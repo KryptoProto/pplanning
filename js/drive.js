@@ -2,6 +2,7 @@
 import { GOOGLE_CLIENT_ID } from './config.js';
 import * as store from './store.js';
 import { uid, toast, ask } from './ui.js';
+import * as photos from './photos.js';
 import { packDoc, unpackDoc, sameDoc, mergeLibrary } from './model.js';
 
 const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.com/upload/drive/v3';
@@ -28,7 +29,7 @@ export function signIn() {
 const local = () => [...store.all('shoot'), ...store.all('template'), ...store.all('library')];
 const link = () => store.get('sync') || { id: 'sync', kind: 'sync', device: uid(), files: {} };
 const keep = s => store.put(s);
-export const waiting = () => { const s = link(); return local().filter(d => s.files[d.id]?.rev !== d.rev).length + Object.keys(s.files).filter(id => !store.get(id)).length; };
+export const waiting = () => { const s = link(); return local().filter(d => s.files[d.id]?.rev !== d.rev).length + Object.keys(s.files).filter(id => !store.get(id)).length + [...wanted()].filter(id => photos.held(id) && !s.photos?.[id]?.ok).length; };
 const say = (phase, text = '') => { status.phase = phase; status.text = text; watching(); };
 
 async function call(url, o = {}) {
@@ -38,7 +39,7 @@ async function call(url, o = {}) {
     let r;
     try { r = await fetch(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(45000), cache: 'no-store' }); }
     catch { throw new Offline(); }
-    if (r.ok) return o.raw ? r.text() : r.status === 204 ? null : r.json();
+    if (r.ok) return o.bytes ? r.arrayBuffer() : o.raw ? r.text() : r.status === 204 ? null : r.json();
     if (r.status === 401) { sessionStorage.removeItem('planner-token'); throw new SignIn(); }
     if (r.status === 404 && o.maybe) return null;
     if (r.status === 409 && o.exists) return 'exists';
@@ -58,11 +59,11 @@ function send(method, path, about, doc) {
 const change = (id, body) => call(`${API}/files/${encodeURIComponent(id)}?fields=${META}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), maybe: true });
 async function newId() { return (await call(`${API}/files/generateIds?count=1&space=drive&type=files`)).ids[0]; }
 
-async function list() {
+async function list(kind = 'plan') {
   const out = [];
   let page = '';
   do {
-    const q = new URLSearchParams({ q: "appProperties has { key='planner' and value='plan' } and trashed=false", spaces: 'drive', pageSize: '200', fields: `nextPageToken,files(${META})`, ...(page && { pageToken: page }) });
+    const q = new URLSearchParams({ q: `appProperties has { key='planner' and value='${kind}' } and trashed=false`, spaces: 'drive', pageSize: '200', fields: `nextPageToken,files(${META})`, ...(page && { pageToken: page }) });
     const r = await call(`${API}/files?${q}`);
     out.push(...r.files); page = r.nextPageToken;
   } while (page);
@@ -143,13 +144,35 @@ async function one(s, id, f) {
   return true;
 }
 
+// Photos never change once saved, so each one only needs copying to where it's missing.
+const wanted = () => photos.usedIn([...store.all('shoot'), ...store.all('template')]);
+async function pictures(s) {
+  const need = wanted(), there = new Map((await list('photo')).map(f => [f.appProperties.photo, f]));
+  let fresh = false;
+  for (const id of need) {
+    const f = there.get(id), mine = photos.held(id), was = (s.photos ||= {})[id];
+    if (f && !mine) { try { await photos.put(id, await call(`${API}/files/${encodeURIComponent(f.id)}?alt=media`, { bytes: true })); fresh = true; } catch (e) { if (e instanceof Offline || e instanceof SignIn) throw e; } }
+    if (!f && mine) {
+      const file = was?.file && (await meta(was.file))?.trashed !== true ? was.file : await newId();
+      s.photos[id] = { file }; keep(s);
+      const edge = 'planner' + uid(), about = { id: file, name: `ref-${id.slice(0, 8)}.jpg`, mimeType: 'image/jpeg', parents: [await folder(s)], appProperties: { planner: 'photo', photo: id } };
+      const body = new Blob([`--${edge}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(about)}\r\n--${edge}\r\nContent-Type: image/jpeg\r\n\r\n`, await photos.read(id), `\r\n--${edge}--`]);
+      await call(`${UP}/files?uploadType=multipart&fields=id`, { method: 'POST', exists: true, headers: { 'Content-Type': `multipart/related; boundary=${edge}` }, body });
+    }
+    if ((f || mine) && !s.photos[id]?.ok) { s.photos[id] = { file: f?.id || s.photos[id].file, ok: true }; keep(s); }
+  }
+  // Photos no plan uses go to Drive's trash after a day. Drive keeps them there for 30 days.
+  if (!waiting()) for (const [id, f] of there) if (!wanted().has(id) && Date.parse(f.createdTime) < Date.now() - 864e5) { await change(f.id, { trashed: true }); delete s.photos?.[id]; keep(s); }
+  return fresh;
+}
+
 async function pass() {
   let s = link();
   if (checked !== token()) {
     const u = (await call(`${API}/about?fields=user(permissionId,emailAddress)`)).user;
     if (s.account && s.account !== u.permissionId) {
       if (!await ask({ title: 'Use this Google account instead?', text: `This device was saving to ${s.email}. You signed in as ${u.emailAddress}. Switching saves a copy of every plan on this device to the new account. The old account keeps its files.`, action: 'Switch account' })) { sessionStorage.removeItem('planner-token'); throw new SignIn(); }
-      s = { ...link(), root: null, files: {} };
+      s = { ...link(), root: null, files: {}, photos: {} };
     }
     Object.assign(s, { account: u.permissionId, email: u.emailAddress }); keep(s);
     checked = token();
@@ -173,6 +196,7 @@ async function pass() {
     await change(f.id, { trashed: true });
     again = true;
   }
+  fresh = await pictures(link()) || fresh;
   if (fresh) applied();
   keep(Object.assign(link(), { at: new Date().toISOString() }));
 }
