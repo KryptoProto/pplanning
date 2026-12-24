@@ -3,12 +3,13 @@ import { GOOGLE_CLIENT_ID } from './config.js';
 import * as store from './store.js';
 import { uid, toast, ask } from './ui.js';
 import * as photos from './photos.js';
+import { shortDate } from './records.js';
 import { packDoc, unpackDoc, sameDoc, mergeLibrary } from './model.js';
 
 const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.com/upload/drive/v3';
-const META = 'id,trashed,createdTime,headRevisionId,appProperties';
+const META = 'id,name,trashed,createdTime,headRevisionId,parents,shared,appProperties';
 export const ready = !!GOOGLE_CLIENT_ID;
-export const status = { phase: 'signin', text: '' };
+export const status = { phase: 'signin', text: '', shared: [] };
 let running = null, again = false, paused = false, timer, applied = () => {}, watching = () => {}, checked = '';
 
 class SignIn extends Error {}
@@ -80,6 +81,55 @@ async function folder(s) {
   return s.root;
 }
 
+// Each shoot has its own folder, named after it. Files are found by their private labels, so a move or a new name never loses one.
+const FOLDER = 'application/vnd.google-apps.folder', PARTS = { docs: ['Documents', 'home'], ids: ['IDs', 'home'], footage: ['Footage', 'home'], raw: ['Unedited', 'footage'], edited: ['Edited', 'footage'] };
+const ALL = 'all', nameOf = d => !d ? 'Deleted shoot' : `${d.name.trim() || 'Untitled shoot'}, ${d.date ? shortDate(d.date) : 'no date yet'}`;
+let dirs = new Map(), ours = new Set();
+async function openDirs(s) {
+  dirs = new Map(); ours = new Set([await folder(s)]); status.shared = [];
+  for (const f of (await list('folder')).sort((a, b) => (a.createdTime < b.createdTime ? -1 : 1))) {
+    const { shoot, part } = f.appProperties;
+    ours.add(f.id);
+    if (!dirs.has(`${shoot}/${part}`)) dirs.set(`${shoot}/${part}`, f);
+    // Only the Unedited and Edited folders are ever meant to be shared.
+    if (f.shared && part !== 'raw' && part !== 'edited') status.shared.push(part === 'home' || shoot === ALL ? f.name : `${f.name} in ${store.get(shoot)?.name || 'a shoot'}`);
+  }
+  if ((await meta(s.root))?.shared) status.shared.push('Shoot planner');
+}
+async function dir(s, shoot, part) {
+  const key = `${shoot}/${part}`, had = dirs.get(key);
+  if (had) return had.id;
+  const parent = part === 'home' ? await folder(s) : shoot === ALL ? await folder(s) : await dir(s, shoot, PARTS[part][1]);
+  const name = shoot === ALL ? 'Shared by all' : part === 'home' ? nameOf(store.get(shoot)) : PARTS[part][0];
+  for (;;) {
+    const id = (s.dirs ||= {})[key] ||= await newId(); keep(s);
+    const made = await call(`${API}/files?fields=${META}`, { method: 'POST', exists: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, name, mimeType: FOLDER, parents: [parent], appProperties: { planner: 'folder', shoot, part } }) });
+    const f = made === 'exists' ? await meta(id) : made;
+    if (!f || f.trashed) { delete s.dirs[key]; continue; }
+    dirs.set(key, f); ours.add(f.id);
+    return f.id;
+  }
+}
+const homeOf = d => d.kind === 'shoot' ? [d.id, 'docs'] : [ALL, 'shared'];
+const usersOf = id => { const all = plans().filter(d => (d.refs || []).some(r => r.photo === id || r.clip === id)); return [...all.filter(d => d.kind === 'shoot'), ...all.filter(d => d.kind !== 'shoot')].map(homeOf); };
+const picHome = async (s, id) => dir(s, ...(usersOf(id)[0] || [ALL, 'shared']));
+// Moves files into the folder they belong in. A file you moved somewhere of your own stays where you put it.
+async function tidy(s, plansThere, pics) {
+  for (const d of store.all('shoot')) {
+    for (const part of ['docs', 'ids', 'raw', 'edited']) await dir(s, d.id, part);
+    const f = dirs.get(`${d.id}/home`), name = nameOf(d);
+    if (f.name !== name) { await change(f.id, { name }); f.name = name; }
+  }
+  const jobs = [...plansThere].filter(([id]) => store.get(id)).map(([id, f]) => [f, [homeOf(store.get(id))]]).concat([...pics].filter(([id]) => usersOf(id).length).map(([id, f]) => [f, usersOf(id)]));
+  for (const [f, homes] of jobs) {
+    const at = f.parents?.[0];
+    if (!at || !ours.has(at) || homes.some(([a, b]) => dirs.get(`${a}/${b}`)?.id === at)) continue;
+    const to = await dir(s, ...homes[0]);
+    try { await call(`${API}/files/${encodeURIComponent(f.id)}?addParents=${encodeURIComponent(to)}&removeParents=${encodeURIComponent(at)}&fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}', maybe: true }); }
+    catch (e) { if (e instanceof Offline || e instanceof SignIn) throw e; } // Another device may have moved it first. The next round looks again.
+  }
+}
+
 // Puts a second version beside the first, so neither is lost.
 const DEVICE = ' (from another device)', HERE = ' (from this device)';
 function beside(d, tag) {
@@ -96,7 +146,7 @@ async function push(s, doc) {
   const done = f => { s.files[doc.id] = { file: f.id, head: f.headRevisionId, rev }; keep(s); };
   if (!b?.file) {
     // The ID is chosen and stored first, so a retry after a lost connection can't make a second file.
-    const id = b?.pending || await newId(), root = await folder(s);
+    const id = b?.pending || await newId(), root = await dir(s, ...homeOf(doc));
     s.files[doc.id] = { pending: id }; keep(s);
     const made = await send('POST', '', { ...about, id, name: `plan-${doc.id.slice(0, 8)}.json`, mimeType: 'application/json', parents: [root] }, doc);
     if (made !== 'exists') return done(made);
@@ -148,8 +198,9 @@ async function one(s, id, f) {
 
 // Photos never change once saved, so each one only needs copying to where it's missing.
 const wanted = () => new Set([...photos.usedIn(plans()), ...photos.clipsIn(plans())]);
-async function pictures(s) {
-  const need = photos.usedIn(plans()), there = new Map((await list('photo')).map(f => [f.appProperties.photo, f]));
+async function pictures(s, there) {
+  const need = photos.usedIn(plans());
+  for (const f of await list('photo')) there.set(f.appProperties.photo, f);
   let fresh = false;
   for (const id of need) {
     const f = there.get(id), mine = photos.held(id), was = (s.photos ||= {})[id];
@@ -157,7 +208,7 @@ async function pictures(s) {
     if (!f && mine) {
       const file = was?.file && (await meta(was.file))?.trashed !== true ? was.file : await newId();
       s.photos[id] = { file }; keep(s);
-      const edge = 'planner' + uid(), about = { id: file, name: `ref-${id.slice(0, 8)}.jpg`, mimeType: 'image/jpeg', parents: [await folder(s)], appProperties: { planner: 'photo', photo: id } };
+      const edge = 'planner' + uid(), about = { id: file, name: `ref-${id.slice(0, 8)}.jpg`, mimeType: 'image/jpeg', parents: [await picHome(s, id)], appProperties: { planner: 'photo', photo: id } };
       const body = new Blob([`--${edge}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(about)}\r\n--${edge}\r\nContent-Type: image/jpeg\r\n\r\n`, await photos.read(id), `\r\n--${edge}--`]);
       await call(`${UP}/files?uploadType=multipart&fields=id`, { method: 'POST', exists: true, headers: { 'Content-Type': `multipart/related; boundary=${edge}` }, body });
     }
@@ -186,7 +237,7 @@ async function clips(s, there) {
     }
     if (!up) {
       const file = await newId();
-      const r = await call(`${UP}/files?uploadType=resumable&fields=id`, { method: 'POST', answer: true, headers: { 'Content-Type': 'application/json', 'X-Upload-Content-Type': blob.type, 'X-Upload-Content-Length': String(blob.size) }, body: JSON.stringify({ id: file, name: `ref-${id.slice(0, 8)}.${blob.type === 'video/webm' ? 'webm' : 'mp4'}`, mimeType: blob.type, parents: [await folder(s)], appProperties: { planner: 'clip', clip: id } }) });
+      const r = await call(`${UP}/files?uploadType=resumable&fields=id`, { method: 'POST', answer: true, headers: { 'Content-Type': 'application/json', 'X-Upload-Content-Type': blob.type, 'X-Upload-Content-Length': String(blob.size) }, body: JSON.stringify({ id: file, name: `ref-${id.slice(0, 8)}.${blob.type === 'video/webm' ? 'webm' : 'mp4'}`, mimeType: blob.type, parents: [await picHome(s, id)], appProperties: { planner: 'clip', clip: id } }) });
       up = r.headers.get('Location');
       if (!r.ok || !up?.startsWith(UP)) throw new Error('Google Drive did not accept that recording. It’s safe on this device.');
       s.photos[id] = { file, up }; keep(s); at = 0;
@@ -218,11 +269,12 @@ async function pass() {
     const u = (await call(`${API}/about?fields=user(permissionId,emailAddress)`)).user;
     if (s.account && s.account !== u.permissionId) {
       if (!await ask({ title: 'Use this Google account instead?', text: `This device was saving to ${s.email}. You signed in as ${u.emailAddress}. Switching saves a copy of every plan on this device to the new account. The old account keeps its files.`, action: 'Switch account' })) { sessionStorage.removeItem('planner-token'); throw new SignIn(); }
-      s = { ...link(), root: null, files: {}, photos: {} };
+      s = { ...link(), root: null, dirs: {}, files: {}, photos: {} };
     }
     Object.assign(s, { account: u.permissionId, email: u.emailAddress }); keep(s);
     checked = token();
   }
+  await openDirs(s);
   const found = new Map(), spare = [];
   for (const f of (await list()).sort((a, b) => (a.createdTime < b.createdTime ? -1 : 1))) {
     const id = f.appProperties.doc, b = s.files[id];
@@ -242,7 +294,9 @@ async function pass() {
     await change(f.id, { trashed: true });
     again = true;
   }
-  fresh = await pictures(link()) || fresh;
+  const there = new Map();
+  fresh = await pictures(link(), there) || fresh;
+  await tidy(link(), found, there);
   if (fresh) applied();
   keep(Object.assign(link(), { at: new Date().toISOString() }));
 }
