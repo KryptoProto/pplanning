@@ -57,6 +57,8 @@ function restoreBox(render) {
 }
 const chooseBackup = render => async () => { const f = await pickFile(''); if (f) { restoring = { file: f }; render(); } };
 
+// The shoot you came from to unlock. Unlocking takes you back to it.
+export const returnTo = { page: '' };
 // Records made on another device have to be found before a new set is started here. This says what that is waiting for.
 function looking() {
   const { phase, text } = drive.status;
@@ -83,7 +85,7 @@ export function lockScreen(render) {
   const form = forgot ? h('form', { class: 'task', onsubmit: e => { e.preventDefault(); const w = weak(next, again); if (w) return toast(w); run(e, 'Opening', async () => { await locker.change({ words: key }, { pass: next }); await locker.unlock({ pass: next }); forgot = false; render(); toast('New passphrase set'); }); } },
     h('h2', null, 'Use your recovery key'), field('Recovery key', '', v => { key = v; }, { placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX' }), mark(secret('New passphrase', v => { next = v; }, { hint: `At least ${LEAST} characters.` })), mark(secret('Type it again', v => { again = v; })), show(() => form),
     h('div', { class: 'row' }, h('button', { class: 'main' }, 'Open and set passphrase'), h('button', { type: 'button', class: 'quiet', onclick: () => { forgot = false; render(); } }, 'Back')))
-    : h('form', { class: 'task', onsubmit: e => { e.preventDefault(); if (!pass) return toast('Type your passphrase.'); run(e, 'Unlocking', async () => { await locker.unlock({ pass }); render(); }); } },
+    : h('form', { class: 'task', onsubmit: e => { e.preventDefault(); if (!pass) return toast('Type your passphrase.'); run(e, 'Unlocking', async () => { await locker.unlock({ pass }); const to = returnTo.page; returnTo.page = ''; if (to) location.hash = to; else render(); }); } },
       h('h2', null, 'Records are locked'), mark(secret('Passphrase', v => { pass = v; })), show(() => form), h('button', { class: 'main' }, 'Unlock'),
       h('button', { type: 'button', class: 'quiet', onclick: () => { forgot = true; render(); } }, 'I forgot my passphrase'));
   return h('div', null, form, h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: chooseBackup(render) }, 'Restore a backup')));

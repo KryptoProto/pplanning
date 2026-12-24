@@ -68,7 +68,7 @@ async function backUp(render) {
 const progress = d => d.shots.length ? `${d.shots.filter(x => x.done).length} of ${d.shots.length} filmed` : 'No shots yet';
 function gaps(d) {
   const m = missing(d);
-  if (!m.length) return h('p', { class: 'gap-ok' }, 'Nothing missing from the plan.');
+  if (!m.length) return h('p', { class: 'gap-ok' }, `Nothing missing from the plan.${vault.form && d.kind === 'shoot' ? ' IDs and releases are checked inside the shoot.' : ''}`);
   return h('div', { class: 'gaps' }, h('b', null, 'Still missing'), h('ul', null, m.slice(0, 4).map(x =>
     h('li', null, h('a', { href: `#/plan/${d.id}/${x.jump ? 'at/' + x.jump : x.to}` }, x.text))), m.length > 4 && h('li', null, `And ${m.length - 4} more`)));
 }
