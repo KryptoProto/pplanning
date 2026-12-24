@@ -79,14 +79,26 @@ async function folder(s) {
   keep(s);
   return s.root;
 }
-// Each shoot has a folder of its own for its references. One used in several plans goes with the first shoot that has it.
-async function refFolder(s, ref) {
-  const doc = plans().find(d => d.refs.some(r => r.photo === ref || r.clip === ref)), was = (s.shoots ||= {})[doc.id];
+// Finds the folder made for a shoot, or makes it. `mark` is how it's found again on any device.
+async function madeFolder(mark, id, name, parent) {
+  const q = new URLSearchParams({ q: `appProperties has { key='${mark}' and value='${id}' } and trashed=false`, fields: 'files(id,name)' });
+  return (await call(`${API}/files?${q}`)).files[0] || call(`${API}/files?fields=id,name`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [await parent()], appProperties: { planner: `${mark}-folder`, [mark]: id } }) });
+}
+async function shootFolder(s, doc) {
+  const was = (s.shoots ||= {})[doc.id];
   if (was) { const f = await meta(was.file); if (f && !f.trashed) return was.file; }
-  const q = new URLSearchParams({ q: `appProperties has { key='shoot' and value='${doc.id}' } and trashed=false`, fields: 'files(id,name)' });
-  const f = (await call(`${API}/files?${q}`)).files[0] || await call(`${API}/files?fields=id,name`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: doc.name, mimeType: 'application/vnd.google-apps.folder', parents: [await folder(s)], appProperties: { planner: 'shoot-folder', shoot: doc.id } }) });
+  const f = await madeFolder('shoot', doc.id, doc.name, () => folder(s));
   s.shoots[doc.id] = { file: f.id, name: f.name }; keep(s);
   return f.id;
+}
+// A reference used in several plans goes with the first shoot that has it.
+const refFolder = (s, ref) => shootFolder(s, plans().find(d => d.refs.some(r => r.photo === ref || r.clip === ref)));
+// Every shoot has a Documents folder for releases and IDs. If it's deleted in Drive, it isn't made again.
+async function documentFolders(s) {
+  for (const doc of store.all('shoot')) if (!s.shoots?.[doc.id]?.docs) {
+    const root = await shootFolder(s, doc), f = await madeFolder('documents', doc.id, 'Documents', () => root);
+    s.shoots[doc.id].docs = f.id; keep(s);
+  }
 }
 // A folder follows its shoot's name.
 async function renameFolders(s) {
@@ -166,6 +178,7 @@ async function one(s, id, f) {
 const wanted = () => new Set([...photos.usedIn(plans()), ...photos.clipsIn(plans())]);
 async function pictures(s) {
   await renameFolders(s);
+  await documentFolders(s);
   const need = photos.usedIn(plans()), there = new Map((await list('photo')).map(f => [f.appProperties.photo, f]));
   let fresh = false;
   for (const id of need) {
