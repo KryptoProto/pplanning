@@ -9,7 +9,7 @@ const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.
 const META = 'id,trashed,createdTime,headRevisionId,appProperties';
 export const ready = !!GOOGLE_CLIENT_ID;
 export const status = { phase: 'signin', text: '' };
-let running = null, again = false, timer, applied = () => {}, watching = () => {}, checked = '';
+let running = null, again = false, paused = false, timer, applied = () => {}, watching = () => {}, checked = '';
 
 class SignIn extends Error {}
 class Offline extends Error {}
@@ -29,6 +29,7 @@ export function signIn() {
 const local = () => [...store.all('shoot'), ...store.all('template'), ...store.all('library')];
 const link = () => store.get('sync') || { id: 'sync', kind: 'sync', device: uid(), files: {} };
 const keep = s => store.put(s);
+const plans = () => [...store.all('shoot'), ...store.all('template')];
 export const waiting = () => { const s = link(); return local().filter(d => s.files[d.id]?.rev !== d.rev).length + Object.keys(s.files).filter(id => !store.get(id)).length + [...wanted()].filter(id => photos.held(id) && !s.photos?.[id]?.ok).length; };
 const say = (phase, text = '') => { status.phase = phase; status.text = text; watching(); };
 
@@ -37,9 +38,10 @@ async function call(url, o = {}) {
     const t = token();
     if (!t) throw new SignIn();
     let r;
-    try { r = await fetch(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(45000), cache: 'no-store' }); }
+    try { r = await fetch(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(o.wait || 45000), cache: 'no-store' }); }
     catch { throw new Offline(); }
-    if (r.ok) return o.bytes ? r.arrayBuffer() : o.raw ? r.text() : r.status === 204 ? null : r.json();
+    if (o.answer && (r.ok || [308, 400, 404, 410, 416].includes(r.status))) return r;
+    if (r.ok) return o.blob ? r.blob() : o.bytes ? r.arrayBuffer() : o.raw ? r.text() : r.status === 204 ? null : r.json();
     if (r.status === 401) { sessionStorage.removeItem('planner-token'); throw new SignIn(); }
     if (r.status === 404 && o.maybe) return null;
     if (r.status === 409 && o.exists) return 'exists';
@@ -145,9 +147,9 @@ async function one(s, id, f) {
 }
 
 // Photos never change once saved, so each one only needs copying to where it's missing.
-const wanted = () => photos.usedIn([...store.all('shoot'), ...store.all('template')]);
+const wanted = () => new Set([...photos.usedIn(plans()), ...photos.clipsIn(plans())]);
 async function pictures(s) {
-  const need = wanted(), there = new Map((await list('photo')).map(f => [f.appProperties.photo, f]));
+  const need = photos.usedIn(plans()), there = new Map((await list('photo')).map(f => [f.appProperties.photo, f]));
   let fresh = false;
   for (const id of need) {
     const f = there.get(id), mine = photos.held(id), was = (s.photos ||= {})[id];
@@ -161,9 +163,53 @@ async function pictures(s) {
     }
     if ((f || mine) && !s.photos[id]?.ok) { s.photos[id] = { file: f?.id || s.photos[id].file, ok: true }; keep(s); }
   }
+  await clips(s, there);
   // Photos no plan uses go to Drive's trash after a day. Drive keeps them there for 30 days.
   if (!waiting()) for (const [id, f] of there) if (!wanted().has(id) && Date.parse(f.createdTime) < Date.now() - 864e5) { await change(f.id, { trashed: true }); delete s.photos?.[id]; keep(s); }
   return fresh;
+}
+
+// Recordings go up in pieces. After a lost connection the next piece carries on from the last one Drive has.
+const PIECE = 4 * 2 ** 20;
+async function clips(s, there) {
+  for (const f of await list('clip')) there.set(f.appProperties.clip, f);
+  for (const id of photos.clipsIn(plans())) {
+    const was = (s.photos ||= {})[id];
+    if (there.has(id)) { if (!was?.ok) { s.photos[id] = { file: there.get(id).id, ok: true }; keep(s); } continue; }
+    const blob = await photos.clip(id);
+    if (!blob) continue;
+    let up = was?.up, at = 0;
+    if (up) {
+      const r = await call(up, { method: 'PUT', answer: true, headers: { 'Content-Range': `bytes */${blob.size}` } });
+      if (r.ok) { s.photos[id] = { file: was.file, ok: true }; keep(s); continue; }
+      if (r.status === 308) at = Number(r.headers.get('Range')?.split('-')[1] ?? -1) + 1; else up = null;
+    }
+    if (!up) {
+      const file = await newId();
+      const r = await call(`${UP}/files?uploadType=resumable&fields=id`, { method: 'POST', answer: true, headers: { 'Content-Type': 'application/json', 'X-Upload-Content-Type': blob.type, 'X-Upload-Content-Length': String(blob.size) }, body: JSON.stringify({ id: file, name: `ref-${id.slice(0, 8)}.${blob.type === 'video/webm' ? 'webm' : 'mp4'}`, mimeType: blob.type, parents: [await folder(s)], appProperties: { planner: 'clip', clip: id } }) });
+      up = r.headers.get('Location');
+      if (!r.ok || !up?.startsWith(UP)) throw new Error('Google Drive did not accept that recording. It’s safe on this device.');
+      s.photos[id] = { file, up }; keep(s); at = 0;
+    }
+    for (;;) {
+      say('busy', `Saving a screen recording to Google Drive: ${Math.floor(at / blob.size * 100)}%.`);
+      const end = Math.min(at + PIECE, blob.size);
+      const r = await call(up, { method: 'PUT', answer: true, wait: 180000, headers: { 'Content-Range': `bytes ${at}-${end - 1}/${blob.size}` }, body: blob.slice(at, end) });
+      if (r.ok) { s.photos[id] = { file: s.photos[id].file, ok: true }; keep(s); break; }
+      if (r.status !== 308) { delete s.photos[id]; keep(s); throw new Error('Google Drive dropped that upload. It will start again next time.'); }
+      at = Number(r.headers.get('Range')?.split('-')[1] ?? end - 1) + 1;
+      if (again) { paused = true; return; } // Plans go first. The recording carries on in the next round.
+    }
+  }
+}
+export async function getClip(id) {
+  if (!navigator.onLine) throw new Error('You’re offline. Try again when you’re connected.');
+  if (!token()) throw new Error('Sign in to Google Drive on the Shoots page first.');
+  try {
+    const f = (await list('clip')).find(x => x.appProperties.clip === id);
+    if (!f) throw new Error('It isn’t in your Drive yet. Open the planner on the device you added it from.');
+    await photos.putClip(id, await call(`${API}/files/${encodeURIComponent(f.id)}?alt=media`, { blob: true, wait: 600000 }));
+  } catch (e) { throw e instanceof Offline ? new Error('The connection dropped. Try again.') : e instanceof SignIn ? new Error('Sign in to Google Drive on the Shoots page first.') : e; }
 }
 
 async function pass() {
@@ -211,7 +257,7 @@ export function sync() {
   running = (async () => {
     try {
       let left = 5;
-      do { again = false; await pass(); } while (again && --left);
+      do { again = paused = false; await pass(); if (paused) left++; } while (again && --left);
       say('ok');
     } catch (e) {
       say(e instanceof SignIn ? 'signin' : e instanceof Offline ? 'offline' : 'error', e.message);
@@ -222,6 +268,7 @@ export function sync() {
 export function start(onApplied, onStatus) {
   if (!ready) return;
   applied = onApplied; watching = onStatus;
+  photos.clipSource(getClip);
   store.listen(() => { clearTimeout(timer); timer = setTimeout(sync, 3000); if (status.phase === 'ok') say('ok'); });
   addEventListener('online', sync);
   addEventListener('offline', () => say('offline'));

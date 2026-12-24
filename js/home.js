@@ -5,7 +5,7 @@ import * as store from './store.js';
 import { missing, copyPlan, newPlan, importFile, importPhotos, exportFile, backupFile } from './model.js';
 
 export const tabs = here => h('nav', { 'aria-label': 'Main' }, h('div', null,
-  [['#/', 'Shoots'], ['#/library', 'Gear and looks'], ...(vault.form ? [['#/records', 'Records']] : [])].map(([to, t]) => h('a', { href: to, 'aria-current': to === here ? 'page' : null }, t))));
+  [['#/', 'Shoots'], ['#/refs', 'References'], ['#/library', 'Gear and looks'], ...(vault.form ? [['#/records', 'Records']] : [])].map(([to, t]) => h('a', { href: to, 'aria-current': to === here ? 'page' : null }, t))));
 
 async function start(from) {
   const name = await ask({ title: 'New shoot', field: 'Shoot name', action: 'Create shoot', value: from.name.replace(/\s*template$/i, '') });
@@ -47,7 +47,7 @@ export function planMenu(doc, render) {
 export function driveBox() {
   const { phase, text } = drive.status, n = drive.waiting(), left = n ? `${plural(n, 'change')} waiting on this device.` : '';
   const at = drive.lastSaved() && new Date(drive.lastSaved()).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const say = !drive.linked() ? 'Not connected. Your plans are only on this device.' : { busy: 'Saving to Google Drive.', ok: n ? left : !store.all('shoot').length && !store.all('template').length ? 'Connected. There are no plans on this device or in your Drive yet.' : `Everything is saved to Google Drive. Last checked ${at}.`, offline: `You’re offline. ${left || 'Nothing is waiting.'} Saving starts again when you reconnect.`, signin: `Google signs you out after about an hour. Sign in again to save. ${left}`, error: `${text} ${left}` }[phase];
+  const say = !drive.linked() ? 'Not connected. Your plans are only on this device.' : { busy: text || 'Saving to Google Drive.', ok: n ? left : !store.all('shoot').length && !store.all('template').length ? 'Connected. There are no plans on this device or in your Drive yet.' : `Everything is saved to Google Drive. Last checked ${at}.`, offline: `You’re offline. ${left || 'Nothing is waiting.'} Saving starts again when you reconnect.`, signin: `Google signs you out after about an hour. Sign in again to save. ${left}`, error: `${text} ${left}` }[phase];
   return [h('h2', null, 'Google Drive'), h('p', { class: phase === 'error' ? 'care' : 'sub', role: 'status' }, say), drive.linked() && h('p', { class: 'sub' }, drive.account()),
     h('div', { class: 'row' }, phase === 'signin' ? h('button', { class: 'main', onclick: drive.signIn }, drive.linked() ? 'Sign in again' : 'Connect Google Drive') : h('button', { class: 'quiet', disabled: phase === 'busy', onclick: () => drive.sync() }, 'Save now'),
       drive.linked() && h('button', { class: 'quiet', onclick: async () => { if (await ask({ title: 'Disconnect this device?', text: 'Plans stay on this device and in your Google Drive. They stop updating each other.', action: 'Disconnect' })) drive.disconnect(); } }, 'Disconnect'))];
@@ -95,7 +95,7 @@ export function home(render) {
           h('button', { class: 'main', onclick: () => start(d) }, 'New shoot'), planMenu(d, render)))) : h('p', { class: 'sub' }, 'No templates yet.'),
         h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: () => bring(render) }, 'Import file'), h('button', { class: 'quiet', onclick: () => blank('shoot') }, 'Empty shoot'), h('button', { class: 'quiet', onclick: () => blank('template') }, 'Empty template'))),
       drive.ready && h('section', { id: 'drive' }, driveBox()),
-      h('section', null, h('h2', null, 'Backup'), h('p', { class: 'sub' }, `One file with every plan, template, photo, light and look. ${store.get('last-backup') ? `Last made ${longDate(store.get('last-backup').at)}.` : 'You haven’t made one on this device yet.'} Keep a copy outside Google, such as on your computer. To restore it, use Import file.${vault.form ? ' Records and footage are not in this file.' : ''}`),
+      h('section', null, h('h2', null, 'Backup'), h('p', { class: 'sub' }, `One file with every plan, template, photo, light and look. ${store.get('last-backup') ? `Last made ${longDate(store.get('last-backup').at)}.` : 'You haven’t made one on this device yet.'} Keep a copy outside Google, such as on your computer. To restore it, use Import file. Screen recordings${vault.form ? ', records and footage' : ''} are not in this file.`),
         h('button', { class: 'quiet', onclick: () => backUp(render) }, 'Back up all plans')),
       old.length > 0 && h('details', { class: 'fold' }, h('summary', null, `Archive (${old.length})`), h('ul', { class: 'plans' }, old.map(row)))),
   ];

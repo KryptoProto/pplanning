@@ -1,5 +1,5 @@
 // Change VERSION with every release so installed copies pick up the new files.
-const VERSION = 'v15';
+const VERSION = 'v16';
 const FILES = ['./', 'index.html', 'signin.html', 'app.css', 'manifest.webmanifest', 'fonts/archivo.woff2',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/app.js', 'js/ui.js', 'js/store.js', 'js/model.js', 'js/diagram.js', 'js/light.js', 'js/sortable.js',

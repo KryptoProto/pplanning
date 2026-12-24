@@ -1,8 +1,8 @@
 import { toast } from './ui.js';
 import * as store from './store.js';
-import { home, driveBox } from './home.js';
+import { home, tabs, driveBox } from './home.js';
 import * as photos from './photos.js';
-import { refsPage } from './refs.js';
+import { refsPage, allRefs } from './refs.js';
 import * as drive from './drive.js';
 import { plan, jump } from './plan.js';
 import { shotPage } from './shot.js';
@@ -16,6 +16,7 @@ import { libraryPage, lookPage, gearPage, roomPage } from './library.js';
 const app = document.getElementById('app');
 function view() {
   const [area, id, part, sub] = location.hash.replace(/^#\/?/, '').split('/');
+  if (area === 'refs') return [tabs('#/refs'), allRefs(render)];
   if (area === 'library') return (id === 'look' && lookPage(part, render)) || (id === 'gear' && gearPage(part, render)) || (id === 'room' && roomPage()) || libraryPage(render);
   if (vault.form && area === 'join') return joinPage(id, render);
   if (vault.form && area === 'footage') return footagePage(id, render) || recordsPage(render);

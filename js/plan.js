@@ -70,6 +70,7 @@ export function plan(doc, render) {
       x.match && h('p', null, h('b', null, 'Match'), rich(x.match)),
       x.care && h('p', { class: 'care' }, h('b', null, 'Take care'), rich(x.care)),
       refStrip(x.refs.map(id => doc.refs.find(r => r.id === id)).filter(Boolean)),
+      h('a', { class: 'edit addref', href: base + 'refs/' + x.id }, 'Add a reference'),
       shoot && h('label', { class: 'done' }, h('input', { type: 'checkbox', checked: x.done, disabled: !x.done && blocks(x).length > 0, onchange: e => { x.done = e.target.checked; store.save(doc); chips.get(x.id).classList.toggle('ok', x.done); count(); } }), `Shot ${i + 1} filmed`)));
 
   // Anything scheduled between two runs of shots shows as a break between their cards.
@@ -101,7 +102,7 @@ export function plan(doc, render) {
     h('main', null,
       h('div', { class: 'band two' }, firstCheck.map(section), firstNotes.map(section),
         h('a', { class: 'quiet add', href: base + 'sections' }, 'Add or reorder lists')),
-      h('section', { class: 'band wine', id: 'refs' }, h('div', { class: 'bar' }, h('h2', null, 'References'), pencil(base + 'refs', 'references')), doc.refs.length ? refStrip(doc.refs) : h('p', { class: 'sub' }, 'Links and photos to copy the look from.')),
+      h('section', { class: 'band wine', id: 'refs' }, h('div', { class: 'bar' }, h('h2', null, 'References'), pencil(base + 'refs', 'references')), doc.refs.length ? refStrip(doc.refs) : h('p', { class: 'sub' }, 'Links, screenshots and screen recordings to copy the look from.')),
       h('section', { class: 'band deep', id: 'shots' },
         h('div', { class: 'bar' }, h('h2', null, plural(doc.shots.length, 'shot')), h('a', { class: 'edit', href: base + 'shots' }, 'Add or reorder')),
         doc.shots.length > 0 && h('p', { class: 'sub' }, `Each diagram shows the room from above${doc.shots.some(x => x.props.some(p => p.type === 'bed')) ? ', with the headboard at the top' : ''}. The blue block is the camera, the numbered circles are lights and the dashed circle is the focus point. Not to scale.`),
