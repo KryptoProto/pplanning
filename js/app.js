@@ -2,7 +2,7 @@ import { toast } from './ui.js';
 import * as store from './store.js';
 import { home, tabs, driveBox } from './home.js';
 import * as photos from './photos.js';
-import { refsPage, allRefs } from './refs.js';
+import { refsPage, allRefs, cameFrom } from './refs.js';
 import * as drive from './drive.js';
 import * as locker from './locker.js';
 import { wordsShowing, dropWords } from './lockscreen.js';
@@ -13,6 +13,7 @@ import { recordsPage, recordPage, invitePage } from './vault.js';
 import { footagePage, watchPage } from './footage.js';
 import { joinPage } from './join.js';
 import { vault } from './records.js';
+import { dragging } from './sortable.js';
 import { cleanForm } from './model.js';
 import { formPage } from './formedit.js';
 import { libraryPage, lookPage, gearPage, roomPage } from './library.js';
@@ -40,6 +41,23 @@ function view() {
   if (part === 'shot') { const x = doc.shots.find(s => s.id === sub); if (x) return shotPage(doc, x, render); }
   return plan(doc, render);
 }
+// Opening references remembers the page you came from and where you were on it, so Done puts you back there.
+let shown = location.hash;
+function remember() {
+  const old = shown; shown = location.hash;
+  const m = shown.match(/^#\/plan\/([^/]+)\/refs(?:\/([^/]+))?$/);
+  if (!m || /^#\/plan\/[^/]+\/refs/.test(old)) return;
+  const [, id, shot] = m, place = shot || 'refs', plan = new RegExp(`^#/plan/${id}(/at/.*)?$`).test(old);
+  cameFrom.to = plan ? `#/plan/${id}/at/${place}` : old === '#/refs' || (shot && old === `#/plan/${id}/shot/${shot}`) ? old : '';
+  cameFrom.page = shown; cameFrom.old = old; cameFrom.y = scrollY;
+  cameFrom.top = plan ? document.getElementById(place)?.getBoundingClientRect().top : null;
+}
+function putBack() {
+  if (!cameFrom.to || ![cameFrom.to, cameFrom.old].includes(location.hash)) return;
+  const { top, y, to } = cameFrom, at = top != null && document.getElementById(to.split('/').at(-1));
+  cameFrom.to = '';
+  scrollTo({ top: at ? at.getBoundingClientRect().top + scrollY - top : y, behavior: 'instant' });
+}
 function render() {
   app.replaceChildren(...view().filter(Boolean));
   const here = app.querySelector('nav [aria-current]'); if (here) here.parentNode.scrollLeft = here.offsetLeft - 60;
@@ -47,10 +65,10 @@ function render() {
   const m = location.hash.match(/\/at\/([^/]+)$/);
   if (m) jump(m[1], 'instant');
 }
-addEventListener('hashchange', () => { scrollTo({ top: 0, behavior: 'instant' }); render(); if (!inUse()) locker.refresh().then(y => y && render()).catch(e => toast(e.message)); });
+addEventListener('hashchange', () => { remember(); scrollTo({ top: 0, behavior: 'instant' }); render(); putBack(); if (!inUse()) locker.refresh().then(y => y && render()).catch(e => toast(e.message)); });
 // A page someone may be typing or signing on is left alone when something arrives from Drive.
 const inUse = () => vault.handed || wordsShowing() || /^#\/(join|records\/)/.test(location.hash);
-const arrived = async () => { if (inUse()) return; try { await locker.refresh(); } catch (e) { toast(e.message); } if (!inUse() && !(location.hash === '#/records' && document.querySelector('.task :focus'))) render(); };
+const arrived = async () => { if (inUse()) return; if (dragging()) return setTimeout(arrived, 400); try { await locker.refresh(); } catch (e) { toast(e.message); } if (!inUse() && !(location.hash === '#/records' && document.querySelector('.task :focus'))) render(); };
 locker.listen(() => { dropWords(); for (const d of document.querySelectorAll('dialog[open]')) d.dispatchEvent(new Event('cancel', { cancelable: true })); if (/^#\/(join|records\/)/.test(location.hash)) location.hash = '#/records'; else render(); });
 
 await store.open();

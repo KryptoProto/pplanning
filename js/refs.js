@@ -22,6 +22,7 @@ export function refStrip(list) {
   const pics = list.filter(seen), links = list.filter(r => r.url);
   return [pics.length > 0 && h('div', { class: 'tiles' }, pics.map(refTile)), links.length > 0 && h('div', { class: 'row' }, links.map(refTile))];
 }
+export const cameFrom = { to: '', page: '' };
 const post = r => r.from && h('a', { class: 'edit', href: safeUrl(r.from), target: '_blank', rel: 'noopener noreferrer' }, 'Open post');
 // Saves the video from a post on X as a reference, or into the link reference it came from.
 async function saveX(doc, render, url, { shotId, refId } = {}) {
@@ -91,7 +92,7 @@ export function refsPage(doc, render, shotId) {
       doc.shots.length > 0 && h('fieldset', { class: 'nums' }, h('legend', null, 'Use for shots'), h('div', null, doc.shots.map((x, i) => h('label', null, h('input', { type: 'checkbox', checked: x.refs.includes(r.id), 'aria-label': `Shot ${i + 1}, ${x.name || 'untitled'}`, onchange: e => { x.refs = x.refs.filter(q => q !== r.id).concat(e.target.checked ? r.id : []); save(); } }), h('span', null, i + 1))))),
       h('button', { type: 'button', class: 'quiet', onclick: drop }, 'Remove'));
   };
-  return frame('References', shot ? `#/plan/${doc.id}/shot/${shot.id}` : `#/plan/${doc.id}`, [
+  return frame('References', (cameFrom.page === location.hash && cameFrom.to) || `#/plan/${doc.id}/at/${shot ? shot.id : 'refs'}`, [
     shot && h('p', { class: 'sub' }, `Anything you add here is attached to shot ${doc.shots.indexOf(shot) + 1}, ${shot.name || 'untitled'}.`),
     link, h('div', { class: 'row' }, xButton, addButton, h('button', { type: 'button', class: 'quiet', onclick: addPhotos }, 'Add screenshots or recordings')),
     progress(),

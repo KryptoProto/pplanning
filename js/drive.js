@@ -83,7 +83,7 @@ async function folder(s) {
 }
 
 // Each shoot has its own folder, named after it. Files are found by their private labels, so a move or a new name never loses one.
-const FOLDER = 'application/vnd.google-apps.folder', PARTS = { docs: ['Documents', 'home'], refs: ['References', 'home'], ids: ['IDs', 'home'], footage: ['Footage', 'home'], raw: ['Unedited', 'footage'], edited: ['Edited', 'footage'] };
+const FOLDER = 'application/vnd.google-apps.folder', PARTS = { docs: ['Documents', 'home'], ids: ['IDs', 'home'], refs: ['References', 'home'], footage: ['Footage', 'home'], raw: ['Unedited', 'footage'], edited: ['Edited', 'footage'] };
 const ALL = 'all', nameOf = d => !d ? 'Deleted shoot' : `${d.name.trim() || 'Untitled shoot'}, ${d.date ? shortDate(d.date) : 'no date yet'}`;
 let dirs = new Map(), ours = new Set();
 async function openDirs(s) {
@@ -93,15 +93,15 @@ async function openDirs(s) {
     ours.add(f.id);
     if (!dirs.has(`${shoot}/${part}`)) dirs.set(`${shoot}/${part}`, f);
     // Only the Unedited and Edited folders are ever meant to be shared.
-    if (f.shared && part !== 'raw' && part !== 'edited') status.shared.push(part === 'home' || shoot === ALL ? f.name : `${f.name} in ${store.get(shoot)?.name || 'a shoot'}`);
+    if (f.shared && part !== 'raw' && part !== 'edited') status.shared.push(part === 'home' || part === 'shared' ? f.name : shoot === ALL ? `${f.name} in Shared by all` : `${f.name} in ${store.get(shoot)?.name || 'a shoot'}`);
   }
   if ((await meta(s.root))?.shared) status.shared.push('Shoot planner');
 }
 async function dir(s, shoot, part) {
   const key = `${shoot}/${part}`, had = dirs.get(key);
   if (had) return had.id;
-  const parent = part === 'home' ? await folder(s) : shoot === ALL ? await folder(s) : await dir(s, shoot, PARTS[part][1]);
-  const name = shoot === ALL ? 'Shared by all' : part === 'home' ? nameOf(store.get(shoot)) : PARTS[part][0];
+  const parent = part === 'home' || part === 'shared' ? await folder(s) : shoot === ALL ? await dir(s, ALL, 'shared') : await dir(s, shoot, PARTS[part][1]);
+  const name = part === 'shared' ? 'Shared by all' : part === 'home' ? nameOf(store.get(shoot)) : PARTS[part][0];
   for (;;) {
     const id = (s.dirs ||= {})[key] ||= await newId(); keep(s);
     const made = await call(`${API}/files?fields=${META}`, { method: 'POST', exists: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, name, mimeType: FOLDER, parents: [parent], appProperties: { planner: 'folder', shoot, part } }) });
@@ -112,14 +112,12 @@ async function dir(s, shoot, part) {
   }
 }
 const homeOf = d => d.kind === 'shoot' ? [d.id, 'docs'] : [ALL, 'shared'];
-// Reference photos and videos have a folder of their own, apart from the paperwork.
-const refHome = d => d.kind === 'shoot' ? [d.id, 'refs'] : homeOf(d);
-const usersOf = id => { const all = plans().filter(d => (d.refs || []).some(r => r.photo === id || r.clip === id)); return [...all.filter(d => d.kind === 'shoot'), ...all.filter(d => d.kind !== 'shoot')].map(refHome); };
-const picHome = async (s, id) => dir(s, ...(usersOf(id)[0] || [ALL, 'shared']));
+const usersOf = id => { const all = plans().filter(d => (d.refs || []).some(r => r.photo === id || r.clip === id)); return [...all.filter(d => d.kind === 'shoot'), ...all.filter(d => d.kind !== 'shoot')].map(d => [homeOf(d)[0], 'refs']); };
+const picHome = async (s, id) => dir(s, ...(usersOf(id)[0] || [ALL, 'refs']));
 // Moves files into the folder they belong in. A file you moved somewhere of your own stays where you put it.
 async function tidy(s, plansThere, pics, locked) {
   for (const d of store.all('shoot')) {
-    for (const part of ['docs', 'refs', 'ids', 'raw', 'edited']) await dir(s, d.id, part);
+    for (const part of ['docs', 'ids', 'refs', 'raw', 'edited']) await dir(s, d.id, part);
     const f = dirs.get(`${d.id}/home`), name = nameOf(d);
     if (f.name !== name) { await change(f.id, { name }); f.name = name; }
   }
