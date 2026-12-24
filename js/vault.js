@@ -1,21 +1,52 @@
 // The producer's side: inbox, folders, one person's record, invitations and the clear to film check.
-import { h, field, toast, ask, plural, listText, saveFile } from './ui.js';
+import { h, field, toast, ask, plural, listText, saveFile, pickFile, today } from './ui.js';
+import { sha256 } from '../lib/noble/sha2.js';
+import * as locker from './locker.js';
+import { hex } from './crypt.js';
+import { lockScreen, inTheWay, vaultTools, plainWarning } from './lockscreen.js';
+import { differs } from './idcard.js';
 import * as store from './store.js';
-import { vault, checks, clearToFilm, folderName, shootOf, shootName, shortDate, when, keepUntil, invite, log, now } from './records.js';
+import { vault, checks, clearToFilm, folderName, shootOf, shootName, shortDate, when, keepUntil, invite, log, now, idFacts, idChecked } from './records.js';
 import { producerSigns, releasePdf, pdfName } from './release.js';
-import { releaseView, ageView, sampleId, signPad, allFields } from './form.js';
+import { releaseView, ageView, idPhoto, signPad, allFields, formBody } from './form.js';
 import { tabs } from './home.js';
 import { frame } from './edit.js';
 
-const note = () => h('p', { class: 'draftnote' }, vault.demo ? 'Design preview with made-up people. Nothing here is saved or sent, so don’t enter real details.' : 'Practice mode. Everything here disappears when you close or reload the planner, so use made-up details. No lawyer has checked this form yet, so have one review it before you rely on it.');
+const note = () => h('p', { class: 'draftnote' }, vault.demo ? 'Design preview with made-up people. Nothing here is saved or sent, so don’t enter real details.' : 'A lawyer still needs to check your release and how you keep these records before you rely on them.');
+// The co-star only sees their own page. Everyone else's records leave memory, and coming back needs the passphrase.
+async function handOver(r) {
+  if (vault.demo) { location.hash = '#/join/' + r.id; return; }
+  try { await locker.sweep(); } catch (e) { return toast(e.message); }
+  vault.handed = r.id; vault.records = [r]; locker.dropPhotos(); location.hash = '#/join/' + r.id;
+}
+// Reads the video in pieces, so even a very large one can be fingerprinted without leaving the device.
+async function fingerprint(file, say) {
+  const sum = sha256.create(), step = 4 * 2 ** 20;
+  for (let at = 0; at < file.size; at += step) { sum.update(new Uint8Array(await file.slice(at, at + step).arrayBuffer())); say(Math.floor(Math.min(at + step, file.size) / file.size * 100)); locker.touch(); }
+  return hex(sum.digest());
+}
 const mark = ok => h('i', { class: ok ? 'yes' : 'no' }, h('span', { class: 'hide' }, ok ? 'Done: ' : 'Missing: '));
-const inbox = r => r.sentAt && !(r.checked && r.countersigned);
+const inbox = r => r.sentAt && !(idChecked(r) && r.countersigned);
 const ready = r => checks(r).every(c => c.ok);
+
+// Goes straight to a shoot, so there's nothing to look for.
+function startHere() {
+  const t = today(), live = store.all('shoot').filter(d => !d.archived && !vault.records.some(r => r.shoot === d.id)).sort((a, b) => ((a.date || '9999') < t) - ((b.date || '9999') < t) || (a.date || '9999').localeCompare(b.date || '9999')).slice(0, 5);
+  if (!live.length) return !store.all('shoot').length && h('section', null, h('h2', null, 'Add people to a shoot'), h('p', { class: 'sub' }, 'Make a shoot first. Then you can add yourself and your co-stars to it.'), h('a', { class: 'btn', href: '#/' }, 'Go to Shoots'));
+  return h('section', null, h('h2', null, 'Add people to a shoot'), h('ul', { class: 'plans' }, live.map(d => h('li', { class: 'plan' }, h('a', { href: `#/plan/${d.id}/at/clear` }, h('b', null, d.name), h('span', null, `${d.date ? shortDate(d.date) : 'No date yet'}. Nobody added yet.`)), h('a', { class: 'btn', 'aria-label': `Add people to ${d.name}`, href: `#/plan/${d.id}/at/clear` }, 'Add people')))));
+}
+function formBox() {
+  const f = vault.form, points = f.parts.flatMap(p => p.items).filter(i => i.n).length;
+  return h('section', null, h('h2', null, 'Your release form'), h('p', { class: 'sub' }, `${f.title} is loaded, with ${plural(points, 'numbered point')}, signatures and an age record. Every shoot uses it, so you don’t need to import it again.`),
+    h('details', { class: 'fold' }, h('summary', null, 'Read the form'), h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. '))), formBody(f, {}, 'read'), h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text)))));
+}
 
 export function recordsPage(render) {
   const head = (t, p) => h('header', { class: 'band top' }, h('h1', null, t), h('p', null, p));
   if (!vault.open) return [head('Records', 'Releases, IDs and age records, locked with your passphrase.'), tabs('#/records'), h('main', { class: 'band' }, note(),
-    h('section', { class: 'lock' }, h('h2', null, 'Records are locked'), h('p', { class: 'sub' }, vault.demo ? 'The finished site asks for your passphrase here, and locks again when you step away.' : 'Try signing a release and saving it as a PDF. Your passphrase and the encrypted vault come next.'), h('button', { class: 'main', onclick: () => { vault.open = true; render(); } }, vault.demo ? 'Open sample records' : 'Start practicing')))];
+    lockScreen(render))];
+  const first = inTheWay(render);
+  if (first) return [head('Records', 'One thing first.'), h('main', { class: 'band' }, first)];
   const list = h('div'), waiting = vault.records.filter(r => !r.sentAt && !r.replaced), fresh = vault.records.filter(r => inbox(r) && !r.replaced);
   const search = q => {
     const hit = r => [r.legal, r.others, r.invitee, shootName(r), ...r.files.map(f => f.name)].join(' ').toLowerCase().includes(q.toLowerCase());
@@ -23,28 +54,32 @@ export function recordsPage(render) {
     list.replaceChildren(rows.length ? h('ul', { class: 'plans' }, rows.map(r => h('li', { class: 'plan folder' }, h('a', { href: '#/records/r/' + r.id }, h('b', null, folderName(r)), h('span', null, `Also known as ${r.others || 'no other names'}. Keep until ${keepUntil(r)}.`))))) : h('p', { class: 'sub' }, q ? 'No folder matches that.' : 'No folders yet.'));
   };
   search('');
-  return [head('Records', `${plural(fresh.length, 'person')} to check`.replace('persons', 'people')), tabs('#/records'), h('main', { class: 'band' }, note(),
-    !vault.records.length && h('section', null, h('p', null, 'Open one of your shoots, then tap Invite co-star or Add yourself under Not clear to film.')),
+  return [head('Records', !vault.records.length ? 'Nobody added yet.' : !fresh.length ? 'Nobody is waiting for you.' : fresh.length === 1 ? '1 person needs you.' : `${fresh.length} people need you.`), tabs('#/records'), h('main', { class: 'band' }, note(),
+    startHere(),
     fresh.length > 0 && h('section', null, h('h2', null, 'New, needs you'), h('ul', { class: 'plans' }, fresh.map(r => h('li', { class: 'plan' }, h('a', { href: '#/records/r/' + r.id }, h('b', null, folderName(r)), h('span', null, `Sent ${when(r.sentAt)}. ${checks(r).filter(c => !c.ok).map(c => c.fix).join('. ')}.`)), h('a', { class: 'btn', href: '#/records/r/' + r.id }, 'Check'))))),
-    waiting.length > 0 && h('section', null, h('h2', null, 'Invited'), h('ul', { class: 'plans' }, waiting.map(r => h('li', { class: 'plan' }, h('a', { href: '#/join/' + r.id }, h('b', null, r.invitee), h('span', null, `${shootName(r)}. Waiting for them. Tap to see their page.`)))))),
+    waiting.length > 0 && h('section', null, h('h2', null, 'Invited'), h('ul', { class: 'plans' }, waiting.map(r => h('li', { class: 'plan' }, h('a', { href: vault.demo || r.me ? '#/join/' + r.id : '#/records', onclick: e => { if (!vault.demo && !r.me) { e.preventDefault(); handOver(r); } } }, h('b', null, r.invitee), h('span', null, r.me ? `${shootName(r)}. Tap to finish your own details.` : `${shootName(r)}. Waiting for them. Tap to hand them this device.`)))))),
     h('section', null, h('h2', null, 'Folders'), field('Search legal names, stage names, shoots and files', '', search), list),
-    h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: () => { vault.open = false; render(); } }, 'Lock now')))];
+    formBox(),
+    vaultTools(render),
+    h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: () => { if (vault.demo) { vault.open = false; render(); } else locker.lock(); } }, 'Lock now')))];
 }
 
 export function clearBox(doc) {
   if (!vault.form) return null;
   const c = clearToFilm(doc);
-  if (!vault.open) return h('section', { class: 'band clear' }, h('div', { class: 'bar' }, h('h2', null, 'Clear to film'), h('a', { class: 'btn', href: '#/records' }, 'Unlock')), h('p', { class: 'sub' }, 'Unlock your records to see who still needs an ID check or a signature, and to share footage.'));
+  if (!vault.open) return h('section', { id: 'clear', class: 'band clear' }, h('div', { class: 'bar' }, h('h2', null, 'Clear to film'), h('a', { class: 'btn', href: '#/records' }, 'Unlock')), h('p', { class: 'sub' }, 'Unlock your records to see who still needs an ID check or a signature, and to share footage.'));
   const why = !doc.date ? 'Set the filming date first.' : !c.people.some(r => r.me) ? 'Add your own record first.' : 'Don’t start until every line below is ticked.';
-  return h('section', { class: 'band clear' + (c.ok ? ' go' : '') }, h('div', { class: 'bar' }, h('h2', null, c.ok ? 'Clear to film' : 'Not clear to film'), h('a', { class: 'btn', href: '#/records/invite/' + doc.id }, 'Invite co-star')),
+  return h('section', { id: 'clear', class: 'band clear' + (c.ok ? ' go' : '') }, h('div', { class: 'bar' }, h('h2', null, c.ok ? 'Clear to film' : 'Not clear to film'), h('a', { class: 'btn', href: '#/records/invite/' + doc.id }, 'Invite co-star')),
     !c.people.some(r => r.me) && h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => {
       if (!vault.me) { const name = await ask({ title: 'Add yourself', text: 'You sign as performer first, then as producer.', field: 'Your legal name', action: 'Continue' }); if (!name) return; vault.me = name; }
-      const own = vault.records.find(r => r.me), keep = own ? Object.fromEntries(['legal', 'dob', 'others', 'otherNames', 'idType', 'idIssuer', 'idNumber', 'idExpiry', 'front', 'back', 'checked'].map(k => [k, own[k]])) : {};
+      const own = vault.records.find(r => r.me), keep = own ? Object.fromEntries(['legal', 'dob', 'others', 'otherNames', 'idType', 'idIssuer', 'idNumber', 'idExpiry', 'front', 'back', 'scan'].map(k => [k, own[k]])) : {};
+      try { for (const k of ['front', 'back']) if (typeof keep[k] === 'string') keep[k] = await locker.copyPhoto(keep[k], doc.id); } catch (e) { return toast(e.message); }
       const r = invite(doc, { ...keep, me: true, invitee: 'You', answers: { producer: vault.me, performer: own?.legal || '', stage: own?.answers.stage || '' } });
+      if (own && idChecked(own)) r.checked = { ...own.checked, of: idFacts(r) };
       location.hash = '#/join/' + r.id;
     } }, 'Add yourself')),
     h('p', { class: 'sub' }, c.ok ? 'Everyone listed has a checked ID and a signed release. Add anyone else who will be on camera.' : why),
-    h('div', { class: 'people' }, c.people.map(r => h('div', { class: 'person' }, h('div', { class: 'bar' }, h('h3', null, (r.legal || r.invitee) + (r.me ? ' (you)' : '')), h('a', { class: 'edit', href: r.sentAt ? '#/records/r/' + r.id : '#/join/' + r.id }, r.sentAt ? 'Open' : 'Their page')),
+    h('div', { class: 'people' }, c.people.map(r => h('div', { class: 'person' }, h('div', { class: 'bar' }, h('h3', null, (r.legal || r.invitee) + (r.me ? ' (you)' : '')), r.sentAt || r.me ? h('a', { class: 'edit', href: r.sentAt ? '#/records/r/' + r.id : '#/join/' + r.id }, r.sentAt ? 'Open' : 'Your page') : h('button', { class: 'quiet', onclick: () => handOver(r) }, vault.demo ? 'Their page' : 'Hand over')),
       h('ul', null, checks(r).map(k => h('li', { class: k.ok ? null : 'todo' }, mark(k.ok), k.ok ? k.text : `${k.text}: ${k.fix[0].toLowerCase()}${k.fix.slice(1)}`))),
       ...[['no', 'Said no to'], ['talk', 'Wants to talk about']].map(([v, t]) => { const n = doc.shots.map((x, i) => r.shots[x.id] === v && i + 1).filter(Boolean); return n.length > 0 && h('p', { class: 'said' }, `${t} shot ${listText(n.map(String))}.`); })))),
     vault.demo && h('div', { class: 'after-shoot' }, h('div', null, h('h3', null, 'After the shoot'), h('p', null, 'Share unedited and finished footage with your co-stars.')), h('a', { class: 'btn', href: '#/footage/' + doc.id }, 'Footage')));
@@ -52,17 +87,17 @@ export function clearBox(doc) {
 
 export function invitePage(id, render) {
   const doc = store.get(id);
-  if (!doc || !vault.form) return null;
+  if (!doc || !vault.form || !vault.open) return null;
   const o = { invitee: '', answers: { producer: vault.me || '', place: '', pay: '', takedown: '' } }, a = o.answers, label = k => allFields(vault.form).find(f => f.id === k).label;
   return frame('Invite a co-star', `#/plan/${id}`, [note(),
-    h('p', { class: 'sub' }, `For ${doc.name}, ${doc.date ? shortDate(doc.date) : 'no date set yet'}. They get a private link to read the shot list and release, sign, and add their ID.`),
+    h('p', { class: 'sub' }, `For ${doc.name}, ${doc.date ? shortDate(doc.date) : 'no date set yet'}. ${vault.demo ? 'They get a private link to' : 'On this device, they'} read the shot list and release, sign, and add their ID.`),
     field('What should the page call them?', '', v => { o.invitee = v; }, { hint: 'A first name or stage name.' }),
     ...['producer', 'place'].map(k => field(label(k), a[k], v => { a[k] = v; })), ...['pay', 'takedown'].map(k => field(label(k), a[k], v => { a[k] = v; }, { rows: 3, hint: 'They can suggest a change. You see it before you sign.' })),
     h('button', { class: 'main', onclick: () => {
       if (!o.invitee.trim()) return toast('Add a name for the invitation.');
       if (!a.producer.trim()) return toast('Add your legal name as the producer.');
-      const r = invite(doc, { ...o, invitee: o.invitee.trim(), drafts: { pay: a.pay, takedown: a.takedown } }); vault.open = true; vault.me ||= a.producer.trim();
-      ask({ title: 'Invitation ready', text: 'The finished site gives you a link to text them. It works once and expires after 7 days. For now, you can walk through their page yourself.', action: 'See their page' }).then(y => { location.hash = y ? '#/join/' + r.id : '#/plan/' + id; });
+      const r = invite(doc, { ...o, invitee: o.invitee.trim(), drafts: { pay: a.pay, takedown: a.takedown } }); vault.me ||= a.producer.trim();
+      ask(vault.demo ? { title: 'Invitation ready', text: 'The live site gives you a link to text them. For now, you can walk through their page yourself.', action: 'See their page' } : { title: `Hand this device to ${r.invitee}?`, text: 'They fill in their details, read and sign the release, and photograph their ID. Your other records lock, and you need your passphrase to get back in.', action: 'Hand over' }).then(y => { if (y) handOver(r); else location.hash = '#/plan/' + id; });
     } }, 'Make invitation')]);
 }
 
@@ -75,13 +110,15 @@ export function recordPage(id, render) {
   const checkBox = () => {
     let image = null, seen = false;
     return h('section', { class: 'task' }, h('h2', null, 'Check the original ID'), h('p', { class: 'sub' }, 'Do this in person, before filming. Compare the card in your hand with the photo and details here.'),
+      h('dl', { class: 'rows' }, [['Legal name', r.legal], ['Date of birth', shortDate(r.dob)], ['ID', [r.idType, r.idIssuer].filter(Boolean).join(', ')], ['ID number', r.idNumber], ['Expires', shortDate(r.idExpiry)]].map(([a, b]) => h('div', null, h('dt', null, a), h('dd', null, b)))),
+      r.scan && (differs(r).length ? h('div', { class: 'care' }, h('b', null, 'The barcode doesn’t match'), h('p', null, differs(r).join('. ') + '.')) : h('p', { class: 'sub' }, 'The barcode on the back matches these details. A barcode alone doesn’t prove an ID is real.')),
       h('label', { class: 'done' }, h('input', { type: 'checkbox', onchange: e => { seen = e.target.checked; } }), 'I looked at the original ID. The person, name, birth date and expiry date all match.'),
       signPad(vault.form.age.signed, v => { image = v; }),
       h('button', { class: 'main', onclick: () => {
         const bad = checks(r).slice(1, 3).find(c => !c.ok);
         if (bad) return toast(`${bad.fix}. This ID can’t be accepted.`);
         if (!seen || !image) return toast('Tick the box and sign first.');
-        r.checked = { at: now(), by: vault.me, image }; log(r, `Original ID checked by ${vault.me}`); render(); toast('ID check recorded');
+        r.checked = { at: now(), by: vault.me || r.answers.producer, image, of: idFacts(r) }; log(r, `Original ID checked by ${r.checked.by}`); render(); toast('ID check recorded');
       } }, 'Record ID check'));
   };
   const signBox = () => {
@@ -93,28 +130,44 @@ export function recordPage(id, render) {
         try { await producerSigns(r, { image, initials: initials.trim() }); render(); toast('Release signed and locked'); } catch (e) { toast(e.message); }
       } }, 'Sign and lock'));
   };
-  const save = (o, version, kind) => async () => { try { await saveFile(pdfName(r, version, kind), await releasePdf(r, o)); } catch (e) { toast(e.message); } };
+  const save = (o, version, kind) => async () => {
+    try {
+      if (o.age && !vault.demo && !await plainWarning()) return;
+      const photos = o.age ? (await Promise.all(['front', 'back'].map(k => typeof r[k] === 'string' ? locker.photo(r[k]) : null))).filter(Boolean) : [];
+      await saveFile(pdfName(r, version, kind), await releasePdf(r, { ...o, photos }));
+    } catch (e) { toast(e.message); }
+  };
   return frame(r.legal, '#/records', [note(),
     h('div', { class: 'foldername' }, h('h2', null, folderName(r)), h('p', { class: 'sub' }, `Also known as ${r.others || 'no other names'}. Keep until ${keepUntil(r)}.`)),
     h('ul', { class: 'checks' }, checks(r).map(k => h('li', { class: k.ok ? null : 'todo' }, mark(k.ok), k.ok ? k.text : `${k.text}: ${k.fix[0].toLowerCase()}${k.fix.slice(1)}`))),
     changed.length > 0 && !locked && h('div', { class: 'care' }, h('b', null, 'They changed your wording'), changed.map(k => h('p', null, `${label(k)}. You wrote: “${r.drafts[k] || 'nothing'}” They wrote: “${r.answers[k] || 'nothing'}”`))),
     flagged.length > 0 && h('div', { class: 'care' }, h('b', null, 'Shots to talk about'), flagged.map(([n, x, v]) => h('p', null, `Shot ${n}, ${x.name || 'untitled'}: ${v === 'no' ? 'they said no, so it is blocked for them.' : 'they want to talk first.'}`))),
-    h('h2', null, 'Photo ID'), h('div', { class: 'ids' }, sampleId(r, 'front'), sampleId(r, 'back')),
-    !r.checked && checkBox(),
+    h('h2', null, 'Photo ID'), h('div', { class: 'ids' }, idPhoto(r, 'front'), idPhoto(r, 'back')),
+    !idChecked(r) && checkBox(),
     h('h2', null, 'Release'), h('details', { class: 'fold' }, h('summary', null, `Version ${r.version}, ${locked ? 'signed and locked' : 'waiting for your signature'}`), releaseView(r)),
     !locked && signBox(),
     locked && h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: save({}, r.version, 'release') }, 'Performer’s copy'), h('button', { class: 'quiet', onclick: save({ age: true }, r.version, 'release-and-age-record') }, 'Your copy, with the age record'), h('button', { class: 'quiet', onclick: async () => {
       if (!await ask({ title: 'Make a new version?', text: `Version ${r.version} stays in the folder unchanged. The new one needs both signatures, and you are not clear to film until it has them.`, action: 'Make new version' })) return;
-      (r.old ||= []).push({ version: r.version, locked: r.locked }); r.version++; r.signed = r.countersigned = r.locked = r.form = null; r.sentAt = null; log(r, `Version ${r.version} started`); location.hash = '#/join/' + r.id;
+      (r.old ||= []).push({ version: r.version, locked: r.locked }); r.version++; r.signed = r.countersigned = r.locked = r.form = null; r.sentAt = null; log(r, `Version ${r.version} started`); if (r.me) location.hash = '#/join/' + r.id; else handOver(r);
     } }, 'Change the release')),
     (r.old || []).some(o => o.locked) && h('div', null, h('h3', null, 'Earlier versions'), h('div', { class: 'row' }, r.old.filter(o => o.locked).map(o => h('button', { class: 'quiet', onclick: save({ locked: o.locked }, o.version, 'release') }, `Version ${o.version} PDF`)))),
     h('h2', null, 'Age record'), h('p', { class: 'sub' }, 'Stored apart from the release and everything else. Your folder only shows them together.'),
     h('details', { class: 'fold' }, h('summary', null, 'Open age record'), ageView(r)),
     h('h2', null, 'Videos and posts'), h('ul', { class: 'lights' }, r.files.map(f => h('li', null, h('b', null, f.name), h('small', null, `Fingerprint ${f.hash}`), field('Post links', f.links, v => { f.links = v; }, { rows: 2 })))),
-    h('p', { class: 'sub' }, 'Only the file name, its fingerprint and post links are kept. The video never leaves your device.'),
-    h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: () => { r.files.push({ name: `sample-clip-${r.files.length + 1}.mov`, hash: 'sample fingerprint', links: '' }); log(r, 'Video file added'); render(); } }, 'Add sample video'), h('button', { class: 'quiet', onclick: save({ age: true }, r.version, 'release-and-age-record') }, 'Inspection PDF')),
+    h('p', { class: 'sub' }, 'Only the file name, its fingerprint and post links are kept. The video never leaves your device. Choose it from Files, because Photos may hand over a converted copy with a different fingerprint.'),
+    h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: async e => {
+      const b = e.currentTarget;
+      if (vault.demo) r.files.push({ name: `sample-clip-${r.files.length + 1}.mov`, hash: 'sample fingerprint', links: '' });
+      else {
+        const f = await pickFile('');
+        if (!f) return;
+        b.disabled = true;
+        try { r.files.push({ name: f.name, hash: await fingerprint(f, n => { b.textContent = `Reading ${n}%`; }), links: '' }); } catch { b.disabled = false; b.textContent = 'Add video'; return toast('That video could not be read.'); }
+      }
+      log(r, `Video file added: ${r.files.at(-1).name}`); render();
+    } }, vault.demo ? 'Add sample video' : 'Add video'), h('button', { class: 'quiet', onclick: save({ age: true }, r.version, 'release-and-age-record') }, 'Inspection PDF')),
     field('Where the finished videos are kept', r.copyAt, v => { r.copyAt = v; }, { placeholder: 'Such as: second drive, desk drawer' }),
     h('h2', null, 'History'), h('ul', { class: 'pl' }, r.history.map(x => h('li', null, h('b', null, x.text), h('br'), h('small', null, when(x.at))))),
-    h('div', { class: 'row end' }, h('button', { class: 'danger', onclick: async () => { if (await ask({ title: 'Delete this record?', text: `You are meant to keep it until ${keepUntil(r)}. Deleting it can’t be undone.`, action: 'Delete', danger: true })) { vault.records.splice(vault.records.indexOf(r), 1); location.hash = '#/records'; } } }, 'Delete record')),
+    h('div', { class: 'row end' }, h('button', { class: 'danger', onclick: async () => { if ((await ask({ title: 'Delete this record for good?', text: `You are meant to keep it until ${keepUntil(r)}. This deletes the release, age record and ID photos from this device and Google Drive. Only a backup could bring them back.`, field: 'Type DELETE to confirm', action: 'Delete', danger: true }))?.toUpperCase() !== 'DELETE') return; if (vault.demo) vault.records.splice(vault.records.indexOf(r), 1); else try { await locker.remove(r); } catch (e) { return toast(e.message); } location.hash = '#/records'; toast('Record deleted'); } }, 'Delete record')),
   ]);
 }

@@ -1,6 +1,7 @@
 // Draws the release from a form file, either to fill in or to read.
 import { h, s, field } from './ui.js';
 import { shortDate, when, vault } from './records.js';
+import { photo } from './locker.js';
 import { content, ageValues } from './release.js';
 
 const walk = function* (fields) { for (const f of fields || []) { yield f; for (const o of f.options || []) yield* walk(o.fields); } };
@@ -69,7 +70,13 @@ export function ageView(r) {
       h('ul', { class: 'att' }, h('li', null, h('b', null, r.front ? 'Attached: ' : 'Missing: '), f.attached[0]), h('li', null, h('b', null, r.copyAt ? `Kept at ${r.copyAt}: ` : 'Not noted yet: '), f.attached[1])),
       signature(f.signed, r.checked && { ...r.checked, initials: r.checked.by })));
 }
-// Stands in for a photo until uploads are built, so nobody tries this with a real ID.
+// The real photo opens from the vault. Sample records show a drawn card.
+export function idPhoto(r, side) {
+  if (typeof r[side] !== 'string') return r[side] ? sampleId(r, side) : h('p', { class: 'blank' }, `No photo of the ${side}`);
+  const box = h('div', { class: 'idphoto' });
+  photo(r[side]).then(u => box.replaceChildren(u ? h('img', { src: u, alt: `Photo ID, ${side}` }) : h('p', { class: 'blank' }, 'This photo isn’t on this device yet.')), () => box.replaceChildren(h('p', { class: 'blank' }, 'This photo could not be opened.')));
+  return box;
+}
 export function sampleId(r, side = 'front') {
   const t = (x, y, v, o) => s('text', { x, y, ...o }, v);
   return s('svg', { viewBox: '0 0 320 200', class: 'idcard', role: 'img', 'aria-label': `Sample ID, ${side}` }, s('rect', { width: 320, height: 200, rx: 14, fill: '#dfe7f2' }), s('rect', { width: 320, height: 40, rx: 14, fill: '#5b7aa8' }), t(16, 27, 'SAMPLE, NOT A REAL ID', { fill: '#fff', 'font-weight': 800, 'font-size': 17 }),

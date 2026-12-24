@@ -3,6 +3,7 @@ import { GOOGLE_CLIENT_ID } from './config.js';
 import * as store from './store.js';
 import { uid, toast, ask } from './ui.js';
 import * as photos from './photos.js';
+import * as locker from './locker.js';
 import { shortDate } from './records.js';
 import { packDoc, unpackDoc, sameDoc, mergeLibrary } from './model.js';
 
@@ -31,7 +32,7 @@ const local = () => [...store.all('shoot'), ...store.all('template'), ...store.a
 const link = () => store.get('sync') || { id: 'sync', kind: 'sync', device: uid(), files: {} };
 const keep = s => store.put(s);
 const plans = () => [...store.all('shoot'), ...store.all('template')];
-export const waiting = () => { const s = link(); return local().filter(d => s.files[d.id]?.rev !== d.rev).length + Object.keys(s.files).filter(id => !store.get(id)).length + [...wanted()].filter(id => photos.held(id) && !s.photos?.[id]?.ok).length; };
+export const waiting = () => { const s = link(); return local().filter(d => s.files[d.id]?.rev !== d.rev).length + Object.keys(s.files).filter(id => !store.get(id)).length + [...wanted()].filter(id => photos.held(id) && !s.photos?.[id]?.ok).length + locker.ids().filter(id => !s.vault?.[id]?.ok).length; };
 const say = (phase, text = '') => { status.phase = phase; status.text = text; watching(); };
 
 async function call(url, o = {}) {
@@ -114,13 +115,13 @@ const homeOf = d => d.kind === 'shoot' ? [d.id, 'docs'] : [ALL, 'shared'];
 const usersOf = id => { const all = plans().filter(d => (d.refs || []).some(r => r.photo === id || r.clip === id)); return [...all.filter(d => d.kind === 'shoot'), ...all.filter(d => d.kind !== 'shoot')].map(homeOf); };
 const picHome = async (s, id) => dir(s, ...(usersOf(id)[0] || [ALL, 'shared']));
 // Moves files into the folder they belong in. A file you moved somewhere of your own stays where you put it.
-async function tidy(s, plansThere, pics) {
+async function tidy(s, plansThere, pics, locked) {
   for (const d of store.all('shoot')) {
     for (const part of ['docs', 'ids', 'raw', 'edited']) await dir(s, d.id, part);
     const f = dirs.get(`${d.id}/home`), name = nameOf(d);
     if (f.name !== name) { await change(f.id, { name }); f.name = name; }
   }
-  const jobs = [...plansThere].filter(([id]) => store.get(id)).map(([id, f]) => [f, [homeOf(store.get(id))]]).concat([...pics].filter(([id]) => usersOf(id).length).map(([id, f]) => [f, usersOf(id)]));
+  const jobs = [...plansThere].filter(([id]) => store.get(id)).map(([id, f]) => [f, [homeOf(store.get(id))]]).concat([...pics].filter(([id]) => usersOf(id).length).map(([id, f]) => [f, usersOf(id)]), locked.map(f => [f, [[f.appProperties.shoot, f.appProperties.part]]]));
   for (const [f, homes] of jobs) {
     const at = f.parents?.[0];
     if (!at || !ours.has(at) || homes.some(([a, b]) => dirs.get(`${a}/${b}`)?.id === at)) continue;
@@ -263,13 +264,65 @@ export async function getClip(id) {
   } catch (e) { throw e instanceof Offline ? new Error('The connection dropped. Try again.') : e instanceof SignIn ? new Error('Sign in to Google Drive on the Shoots page first.') : e; }
 }
 
+// Locked records. Drive only ever gets the encrypted bytes, and an item that is there is never written over.
+async function records(s) {
+  const keys = await list('vault-key'), main = keys.sort((a, b) => (a.createdTime < b.createdTime ? -1 : 1))[0]?.appProperties.vault;
+  s.vault ||= {};
+  const get = async f => JSON.parse(await call(`${API}/files/${encodeURIComponent(f.id)}?alt=media`, { raw: true }));
+  const mine = keys.filter(f => f.appProperties.vault === main).sort((a, b) => b.appProperties.rev - a.appProperties.rev || (a.appProperties.at > b.appProperties.at ? -1 : 1));
+  if (main && (!locker.made() || (locker.head().id !== main && !locker.ids().length && !locker.isOpen()))) { if (locker.damaged()) return []; await locker.setHeader(await get(mine[0]), true); applied(); }
+  const h = locker.head();
+  if (!h) return [];
+  // This device made its own vault before it met the one in Drive. Nothing moves until you choose to join them.
+  if (main && h.id !== main) { if (locker.other()?.rev !== +mine[0].appProperties.rev) { await locker.setRival(await get(mine[0])); applied(); } return []; }
+  if (locker.other()) await locker.setRival(null);
+  const top = mine[0]?.appProperties;
+  if (top && (+top.rev > h.rev || (+top.rev === h.rev && top.at > h.at))) await locker.setHeader(await get(mine[0]), true);
+  else {
+    if (!top || +top.rev < h.rev || top.at < h.at) {
+      const pend = s.vault.key?.rev === h.rev && s.vault.key.at === h.at ? s.vault.key.file : await newId();
+      s.vault.key = { file: pend, rev: h.rev, at: h.at }; keep(s);
+      await sendBytes({ id: pend, name: 'locked-key.json', mimeType: 'application/json', parents: [await dir(s, ALL, 'shared')], appProperties: { planner: 'vault-key', vault: h.id, rev: String(h.rev), at: h.at } }, JSON.stringify(h));
+      if ((await meta(pend))?.trashed) { delete s.vault.key; keep(s); throw new Moved(); }
+    }
+    // An old key file would still open with an old passphrase, so it's deleted for good.
+    for (const f of mine) if (+f.appProperties.rev < h.rev || f.appProperties.at < h.at) await erase(f.id);
+  }
+  const there = new Map(); let fresh = false;
+  for (const f of await list('vault')) if (f.appProperties.vault === h.id) {
+    if (locker.isGone(f.appProperties.item)) await erase(f.id); else if (!there.has(f.appProperties.item)) there.set(f.appProperties.item, f);
+  }
+  for (const [id, f] of there) {
+    if (!locker.info(id)) fresh = await locker.receive(id, await call(`${API}/files/${encodeURIComponent(f.id)}?alt=media`, { bytes: true }), f.appProperties.shoot, f.appProperties.part) || fresh;
+    if (!s.vault[id]?.ok) { s.vault[id] = { file: f.id, ok: true }; keep(s); }
+  }
+  for (const id of locker.ids()) {
+    if (there.has(id)) continue;
+    const was = s.vault[id], i = locker.info(id);
+    // It was in Drive before and now it isn't. Another device may have deleted it, which only the unlocked records can tell.
+    if (was?.ok && (!locker.isOpen() || locker.isStale())) { if (locker.isOpen()) again = true; continue; }
+    const file = was?.file && !was.ok ? was.file : await newId();
+    s.vault[id] = { file }; keep(s);
+    await sendBytes({ id: file, name: `locked-${id.slice(0, 8)}.bin`, mimeType: 'application/octet-stream', parents: [await dir(s, i.part === 'shared' ? ALL : i.shoot, i.part)], appProperties: { planner: 'vault', item: id, vault: h.id, shoot: i.shoot, part: i.part } }, await locker.raw(id));
+    s.vault[id] = { file, ok: true }; keep(s);
+  }
+  for (const id of Object.keys(s.vault)) if (id !== 'key' && !locker.info(id)) { delete s.vault[id]; keep(s); }
+  if (fresh) applied('records');
+  return [...there.values()];
+}
+const erase = id => call(`${API}/files/${encodeURIComponent(id)}`, { method: 'DELETE', maybe: true });
+function sendBytes(about, data) {
+  const edge = 'planner' + uid();
+  return call(`${UP}/files?uploadType=multipart&fields=id`, { method: 'POST', exists: true, wait: 120000, headers: { 'Content-Type': `multipart/related; boundary=${edge}` }, body: new Blob([`--${edge}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(about)}\r\n--${edge}\r\nContent-Type: ${about.mimeType}\r\n\r\n`, data, `\r\n--${edge}--`]) });
+}
+
 async function pass() {
   let s = link();
   if (checked !== token()) {
     const u = (await call(`${API}/about?fields=user(permissionId,emailAddress)`)).user;
     if (s.account && s.account !== u.permissionId) {
       if (!await ask({ title: 'Use this Google account instead?', text: `This device was saving to ${s.email}. You signed in as ${u.emailAddress}. Switching saves a copy of every plan on this device to the new account. The old account keeps its files.`, action: 'Switch account' })) { sessionStorage.removeItem('planner-token'); throw new SignIn(); }
-      s = { ...link(), root: null, dirs: {}, files: {}, photos: {} };
+      s = { ...link(), root: null, dirs: {}, files: {}, photos: {}, vault: {} };
     }
     Object.assign(s, { account: u.permissionId, email: u.emailAddress }); keep(s);
     checked = token();
@@ -296,7 +349,8 @@ async function pass() {
   }
   const there = new Map();
   fresh = await pictures(link(), there) || fresh;
-  await tidy(link(), found, there);
+  const locked = await records(link());
+  await tidy(link(), found, there, locked);
   if (fresh) applied();
   keep(Object.assign(link(), { at: new Date().toISOString() }));
 }
@@ -323,7 +377,8 @@ export function start(onApplied, onStatus) {
   if (!ready) return;
   applied = onApplied; watching = onStatus;
   photos.clipSource(getClip);
-  store.listen(() => { clearTimeout(timer); timer = setTimeout(sync, 3000); if (status.phase === 'ok') say('ok'); });
+  const heard = () => { clearTimeout(timer); timer = setTimeout(sync, 3000); if (status.phase === 'ok') say('ok'); };
+  store.listen(heard); locker.listen(null, heard);
   addEventListener('online', sync);
   addEventListener('offline', () => say('offline'));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });

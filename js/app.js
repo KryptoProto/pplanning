@@ -4,6 +4,8 @@ import { home, tabs, driveBox } from './home.js';
 import * as photos from './photos.js';
 import { refsPage, allRefs } from './refs.js';
 import * as drive from './drive.js';
+import * as locker from './locker.js';
+import { wordsShowing, dropWords } from './lockscreen.js';
 import { plan, jump } from './plan.js';
 import { shotPage } from './shot.js';
 import * as edit from './edit.js';
@@ -15,10 +17,11 @@ import { libraryPage, lookPage, gearPage, roomPage } from './library.js';
 
 const app = document.getElementById('app');
 function view() {
+  if (vault.handed) return joinPage(vault.handed, render); // Nothing else opens while a co-star has the device.
   const [area, id, part, sub] = location.hash.replace(/^#\/?/, '').split('/');
   if (area === 'refs') return [tabs('#/refs'), allRefs(render)];
   if (area === 'library') return (id === 'look' && lookPage(part, render)) || (id === 'gear' && gearPage(part, render)) || (id === 'room' && roomPage()) || libraryPage(render);
-  if (vault.form && area === 'join') return joinPage(id, render);
+  if (vault.form && area === 'join') return vault.open ? joinPage(id, render) : recordsPage(render);
   if (vault.form && area === 'footage') return footagePage(id, render) || recordsPage(render);
   if (vault.form && area === 'watch') return watchPage(id, part, render) || recordsPage(render);
   if (vault.form && area === 'records') return (id === 'r' && recordPage(part, render)) || (id === 'invite' && invitePage(part, render)) || recordsPage(render);
@@ -40,12 +43,17 @@ function render() {
   const m = location.hash.match(/\/at\/([^/]+)$/);
   if (m) jump(m[1], 'instant');
 }
-addEventListener('hashchange', () => { scrollTo({ top: 0, behavior: 'instant' }); render(); });
+addEventListener('hashchange', () => { scrollTo({ top: 0, behavior: 'instant' }); render(); if (!inUse()) locker.refresh().then(y => y && render()).catch(e => toast(e.message)); });
+// A page someone may be typing or signing on is left alone when something arrives from Drive.
+const inUse = () => vault.handed || wordsShowing() || /^#\/(join|records\/)/.test(location.hash);
+const arrived = async () => { if (inUse()) return; try { await locker.refresh(); } catch (e) { toast(e.message); } if (!inUse() && !(location.hash === '#/records' && document.querySelector('.task :focus'))) render(); };
+locker.listen(() => { dropWords(); for (const d of document.querySelectorAll('dialog[open]')) d.dispatchEvent(new Event('cancel', { cancelable: true })); if (/^#\/(join|records\/)/.test(location.hash)) location.hash = '#/records'; else render(); });
 
 await store.open();
+await locker.open();
 await photos.open([...store.all('shoot'), ...store.all('template')]);
 render();
-drive.start(render, () => document.getElementById('drive')?.replaceChildren(...driveBox().filter(Boolean)));
+drive.start(arrived, () => document.getElementById('drive')?.replaceChildren(...driveBox().filter(Boolean)));
 store.otherTab(render);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
