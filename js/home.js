@@ -1,11 +1,12 @@
 import { h, longDate, today, plural, listText, ask, menu, toast, pickFile, saveFile } from './ui.js';
 import { vault } from './records.js';
+import * as locker from './locker.js';
 import * as drive from './drive.js';
 import * as store from './store.js';
 import { missing, copyPlan, newPlan, importFile, importPhotos, exportFile, backupFile } from './model.js';
 
 export const tabs = here => h('nav', { 'aria-label': 'Main' }, h('div', null,
-  [['#/', 'Shoots'], ['#/refs', 'References'], ['#/library', 'Gear and looks'], ...(vault.form ? [['#/records', 'Records']] : [])].map(([to, t]) => h('a', { href: to, 'aria-current': to === here ? 'page' : null }, t))));
+  [['#/', 'Shoots'], ['#/refs', 'References'], ['#/library', 'Gear'], ...(vault.form ? [['#/records', 'Records']] : [])].map(([to, t]) => h('a', { href: to, 'aria-current': to === here ? 'page' : null }, t))));
 
 async function start(from) {
   const name = await ask({ title: 'New shoot', field: 'Shoot name', action: 'Create shoot', value: from.name.replace(/\s*template$/i, '') });
@@ -29,18 +30,24 @@ async function bring(render) {
 }
 export function planMenu(doc, render) {
   const again = () => { location.hash = '#/'; render(); };
+  const flip = () => { doc.archived = !doc.archived; store.save(doc); again(); };
+  const file = () => { flip(); toast(doc.archived ? 'Archived' : 'Back in your list', 'Undo', flip); };
   return menu(`More for ${doc.name}`, [
     ['Edit name and date', () => { location.hash = `#/plan/${doc.id}/details`; }],
     ['Duplicate', () => { const d = copyPlan(doc, doc.kind, doc.name + ' copy'); store.save(d); again(); toast(`Created ${d.name}`); }],
     doc.kind === 'shoot' && ['Save as template', () => { const d = copyPlan(doc, 'template', doc.name + ' template'); store.save(d); again(); toast(`Created ${d.name}`); }],
     ['Export file', async () => saveFile(doc.name.replace(/[^\w -]/g, '') + '.json', await exportFile(doc))],
-    [doc.archived ? 'Move out of archive' : 'Archive', () => {
-      const flip = () => { doc.archived = !doc.archived; store.save(doc); again(); };
-      flip(); toast(doc.archived ? 'Archived' : 'Back in your list', 'Undo', flip);
-    }],
-    doc.archived && ['Delete for good', async () => {
-      if (await ask({ title: `Delete ${doc.name}?`, text: 'This removes it from this device and cannot be undone.', action: 'Delete', danger: true })) { await store.remove(doc.id); again(); toast('Deleted'); }
-    }],
+    [doc.archived ? 'Move out of archive' : 'Archive', file],
+    ['Delete', async () => {
+      const shoot = doc.kind === 'shoot', kept = shoot && (locker.holds(doc.id) || vault.records.some(r => r.shoot === doc.id)), linked = drive.linked();
+      const yes = await ask({ title: `Delete ${doc.name}?`, danger: true, action: 'Delete', other: kept && !doc.archived && 'Archive instead', text: [
+        kept && `This shoot has a release or ID records. They stay in Records${linked ? ' and in Google Drive' : ''}, but they lose their link to this plan.${doc.archived ? '' : ' Archiving is safer: it only moves the shoot out of your list.'}`,
+        `This deletes the ${shoot ? 'plan' : 'template'}${linked ? ' from this device and your other devices, and moves its plan file to the trash in Google Drive' : ' from this device'}. Its reference pictures and recordings go too, unless another plan uses them. You can’t undo this here.`,
+        shoot && linked && 'Its folder in Google Drive stays, with any footage in it. If you don’t need it, delete the folder in Google Drive.',
+      ] });
+      if (yes === 'other') return file();
+      if (yes) { await store.remove(doc.id); again(); toast('Deleted'); }
+    }, true],
   ]);
 }
 

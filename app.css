@@ -24,7 +24,7 @@ main.band>section{margin-bottom:44px}main>.band{padding-bottom:36px}
 .fold summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer}.fold summary::before{content:"";width:8px;height:8px;margin:0 12px 0 3px;border:solid;border-width:0 2.5px 2.5px 0;rotate:-45deg}.fold[open]>summary::before{rotate:45deg}.fold summary::-webkit-details-marker{display:none}.top .fold li a{display:flex;align-items:center;min-height:44px;font-weight:600}
 
 .menu{position:relative}.menu summary{list-style:none;min-height:44px;padding:0 6px;display:flex;align-items:center;font-weight:650;cursor:pointer}.menu summary::-webkit-details-marker{display:none}
-.menu>div{position:absolute;right:0;top:46px;z-index:5;width:230px;background:var(--deep);color:var(--ink);border:1px solid var(--ln);border-radius:12px;padding:6px;box-shadow:0 12px 32px #0009}.menu button{display:block;width:100%;min-height:46px;padding:8px 12px;border:0;border-radius:8px;background:none;text-align:left;font-weight:600}.menu button:hover{background:var(--pl)}
+.menu>div{position:absolute;right:0;top:46px;z-index:5;width:230px;background:var(--deep);color:var(--ink);border:1px solid var(--ln);border-radius:12px;padding:6px;box-shadow:0 12px 32px #0009}.menu button{display:block;width:100%;min-height:46px;padding:8px 12px;border:0;border-radius:8px;background:none;text-align:left;font-weight:600}.menu button:hover{background:var(--pl)}.menu .risk{color:var(--bad)}dialog p+p{margin-top:10px}
 
 nav{position:sticky;top:0;z-index:2;background:var(--deep);border-bottom:1px solid var(--ln);padding-top:env(safe-area-inset-top)}nav div{display:flex;gap:6px;overflow-x:auto;padding:7px var(--side);scrollbar-width:none}
 nav a,.chip{flex:none;min-width:44px;height:44px;padding:0 14px;display:grid;place-items:center;border:0;border-radius:8px;background:var(--pl);color:var(--ink);text-decoration:none;font-weight:650}.chip.ok,nav [aria-current]{background:var(--amb);color:var(--on)}
@@ -130,3 +130,4 @@ input[type=date]{-webkit-appearance:none;appearance:none;display:block;max-width
 .task+h2{margin-top:44px}
 .rowbody.off>a,.rowbody.off .field{opacity:.6}.fixed{margin:0;white-space:nowrap}.rowbody .done{min-height:44px;flex:none}.point-edit{display:grid;gap:12px;flex:1}.point-edit .bar b{flex:1}
 .fixed{padding-right:12px}.care+h2{margin-top:32px}
+@media (max-width:440px){nav a{padding:0 clamp(7px,3.3vw,14px);font-size:clamp(15px,4.3vw,17px)}}

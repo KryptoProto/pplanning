@@ -1,5 +1,5 @@
 // The producer's side: inbox, folders, one person's record, invitations and the clear to film check.
-import { h, field, toast, ask, plural, listText, saveFile, pickFile, today } from './ui.js';
+import { h, field, toast, ask, menu, plural, listText, saveFile, pickFile, today } from './ui.js';
 import { sha256 } from '../lib/noble/sha2.js';
 import * as locker from './locker.js';
 import { hex } from './crypt.js';
@@ -14,6 +14,15 @@ import { frame } from './edit.js';
 
 const note = () => h('p', { class: 'draftnote' }, vault.demo ? 'Design preview with made-up people. Nothing here is saved or sent, so don’t enter real details.' : 'A lawyer still needs to check your release and how you keep these records before you rely on them.');
 // The co-star only sees their own page. Everyone else's records leave memory, and coming back needs the passphrase.
+// An invitation nobody has filled in or signed holds nothing that must be kept, so it needs no typed DELETE.
+async function erase(r, done) {
+  const bare = !r.sentAt && !r.signed && !r.front && !r.back && !r.old?.length;
+  const yes = await ask(bare ? { title: r.me ? `Take yourself off ${shootName(r)}?` : `Delete the invitation for ${r.invitee}?`, text: r.me ? 'You haven’t signed or sent anything yet. Anything you typed there is deleted.' : `They haven’t signed or sent anything for ${shootName(r)}. Anything typed there is deleted.`, action: 'Delete', danger: true }
+    : { title: 'Delete this record for good?', text: `You are meant to keep it until ${keepUntil(r)}. This deletes the release, age record and ID photos from this device and Google Drive. Only a backup could bring them back.`, field: 'Type DELETE to confirm', action: 'Delete', danger: true });
+  if (bare ? !yes : yes?.toUpperCase() !== 'DELETE') return;
+  if (vault.demo) vault.records.splice(vault.records.indexOf(r), 1); else try { await locker.remove(r); } catch (e) { return toast(e.message); }
+  location.hash = '#/records'; done?.(); toast(bare ? 'Deleted' : 'Record deleted');
+}
 async function handOver(r) {
   if (vault.demo) { location.hash = '#/join/' + r.id; return; }
   try { await locker.sweep(); } catch (e) { return toast(e.message); }
@@ -64,7 +73,7 @@ export function recordsPage(render) {
   return [head('Records', !vault.records.length ? 'Nobody added yet.' : !fresh.length ? 'Nobody is waiting for you.' : fresh.length === 1 ? '1 person needs you.' : `${fresh.length} people need you.`), tabs('#/records'), h('main', { class: 'band' }, note(),
     startHere(),
     fresh.length > 0 && h('section', null, h('h2', null, 'New, needs you'), h('ul', { class: 'plans' }, fresh.map(r => h('li', { class: 'plan' }, h('a', { href: '#/records/r/' + r.id }, h('b', null, folderName(r)), h('span', null, `Sent ${when(r.sentAt)}. ${checks(r).filter(c => !c.ok).map(c => c.fix).join('. ')}.`)), h('a', { class: 'btn', href: '#/records/r/' + r.id }, 'Check'))))),
-    waiting.length > 0 && h('section', null, h('h2', null, 'Invited'), h('ul', { class: 'plans' }, waiting.map(r => h('li', { class: 'plan' }, h('a', { href: vault.demo || r.me ? '#/join/' + r.id : '#/records', onclick: e => { if (!vault.demo && !r.me) { e.preventDefault(); handOver(r); } } }, h('b', null, r.invitee), h('span', null, r.me ? `${shootName(r)}. Tap to finish your own details.` : `${shootName(r)}. Waiting for them. Tap to hand them this device.`)))))),
+    waiting.length > 0 && h('section', null, h('h2', null, 'Invited'), h('ul', { class: 'plans' }, waiting.map(r => h('li', { class: 'plan' }, h('a', { href: vault.demo || r.me ? '#/join/' + r.id : '#/records', onclick: e => { if (!vault.demo && !r.me) { e.preventDefault(); handOver(r); } } }, h('b', null, r.invitee), h('span', null, r.me ? `${shootName(r)}. Tap to finish your own details.` : `${shootName(r)}. Waiting for them. Tap to hand them this device.`)), menu(`More for ${r.invitee}`, [['Delete', () => erase(r, render), true]]))))),
     h('section', null, h('h2', null, 'Folders'), field('Search legal names, stage names, shoots and files', '', search), list),
     formBox(),
     vaultTools(render),
@@ -177,6 +186,6 @@ export function recordPage(id, render) {
     } }, vault.demo ? 'Add sample video' : 'Add video'), h('button', { class: 'quiet', onclick: save({ age: true }, r.version, 'release-and-age-record') }, 'Inspection PDF')),
     field('Where the finished videos are kept', r.copyAt, v => { r.copyAt = v; }, { placeholder: 'Such as: second drive, desk drawer' }),
     h('h2', null, 'History'), h('ul', { class: 'pl' }, r.history.map(x => h('li', null, h('b', null, x.text), h('br'), h('small', null, when(x.at))))),
-    h('div', { class: 'row end' }, h('button', { class: 'danger', onclick: async () => { if ((await ask({ title: 'Delete this record for good?', text: `You are meant to keep it until ${keepUntil(r)}. This deletes the release, age record and ID photos from this device and Google Drive. Only a backup could bring them back.`, field: 'Type DELETE to confirm', action: 'Delete', danger: true }))?.toUpperCase() !== 'DELETE') return; if (vault.demo) vault.records.splice(vault.records.indexOf(r), 1); else try { await locker.remove(r); } catch (e) { return toast(e.message); } location.hash = '#/records'; toast('Record deleted'); } }, 'Delete record')),
+    h('div', { class: 'row end' }, h('button', { class: 'danger', onclick: () => erase(r) }, 'Delete record')),
   ]);
 }

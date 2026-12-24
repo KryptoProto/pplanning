@@ -56,16 +56,17 @@ export function toast(text, action, run) {
   timer = setTimeout(hide, action ? 9000 : 4000);
 }
 
-export function ask({ title, text, action, danger, field, value = '' }) {
+export function ask({ title, text, action, danger, field, value = '', other }) {
   return new Promise(done => {
     const input = field && h('input', { id: 'ask-field', value, required: true, autocomplete: 'off' });
     const close = v => { box.close(); box.remove(); done(v); };
     const box = h('dialog', { 'aria-labelledby': 'ask-title', oncancel: e => { e.preventDefault(); close(null); } },
       h('form', { onsubmit: e => { e.preventDefault(); close(input ? input.value.trim() || null : true); } },
-        h('h2', { id: 'ask-title' }, title), text && h('p', null, text),
+        h('h2', { id: 'ask-title' }, title), [text].flat().filter(Boolean).map(t => h('p', null, t)),
         field && h('label', { class: 'field' }, h('span', null, field), input),
         h('div', { class: 'row' },
           h('button', { type: 'button', class: 'quiet', onclick: () => close(null) }, 'Cancel'),
+          other && h('button', { type: 'button', class: 'main', onclick: () => close('other') }, other),
           h('button', { class: danger ? 'danger' : 'main' }, action))));
     document.body.append(box);
     box.showModal();
@@ -86,7 +87,7 @@ export function pick(title, options) {
 
 export function menu(label, items) {
   const d = h('details', { class: 'menu' }, h('summary', { 'aria-label': label }, 'More'),
-    h('div', null, items.filter(Boolean).map(([t, run]) => h('button', { type: 'button', onclick: () => { d.open = false; run(); } }, t))));
+    h('div', null, items.filter(Boolean).map(([t, run, risk]) => h('button', { type: 'button', class: risk ? 'risk' : null, onclick: () => { d.open = false; run(); } }, t))));
   d.addEventListener('focusout', e => { if (e.relatedTarget && !d.contains(e.relatedTarget)) d.open = false; });
   return d;
 }
