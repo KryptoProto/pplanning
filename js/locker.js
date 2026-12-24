@@ -103,7 +103,7 @@ export const sweep = () => queue(async () => {
   let any = false;
   const work = vault.records.map(r => [r.id, r.shoot, structuredClone(split(r))]);
   for (const [id, shoot, p] of work) { any = await writePart(id, 'release', p.release, shoot, 'docs') || any; any = await writePart(id, 'age', p.age, shoot, 'ids') || any; }
-  if (vault.me) any = await writePart('me', 'me', { name: vault.me }, 'all', 'shared') || any;
+  if (vault.me) any = await writePart('me', 'me', { name: vault.me, ...(Object.values(vault.usual).some(Boolean) && { usual: { ...vault.usual } }) }, 'all', 'shared') || any;
   if (any) onSave();
 });
 
@@ -145,7 +145,7 @@ async function rebuild() {
   for (const [k, list] of groups) {
     const old = new Set(list.flatMap(x => x.v.parents)), heads = list.filter(x => !old.has(x.id)), { body, notes, same } = join(heads), { rec, part } = heads[0].v;
     saved.set(k, { text: heads.length === 1 || same ? flat(body) : null, heads: heads.map(x => x.id).sort() });
-    if (part === 'me') { vault.me = body.name; continue; }
+    if (part === 'me') { vault.me = body.name; vault.usual = body.usual || {}; continue; }
     const r = recs.get(rec) || { id: rec, notes: [] };
     Object.assign(r, body); r.notes.push(...notes); recs.set(rec, r);
   }
@@ -164,7 +164,7 @@ export async function create(pass) {
   begin();
   return n.words;
 }
-function begin() { vault.open = true; vault.records = []; vault.me = null; touched = Date.now(); }
+function begin() { vault.open = true; vault.records = []; vault.me = null; vault.usual = {}; touched = Date.now(); }
 export async function unlock(secret) {
   const k = await c.openVault(header, secret);
   key = k; begin(); seen.clear(); saved.clear();
@@ -179,7 +179,7 @@ export async function change(secret, o) {
 export async function lock(now) {
   if (!key) return;
   if (!now) { try { await sweep(); } catch (e) { toast(e.message); } }
-  key = null; vault.open = false; vault.records = []; vault.me = null; vault.handed = null;
+  key = null; vault.open = false; vault.records = []; vault.me = null; vault.usual = {}; vault.handed = null;
   seen.clear(); saved.clear();
   for (const u of urls.values()) URL.revokeObjectURL(u);
   urls.clear();

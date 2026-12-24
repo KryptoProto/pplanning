@@ -13,6 +13,8 @@ import { recordsPage, recordPage, invitePage } from './vault.js';
 import { footagePage, watchPage } from './footage.js';
 import { joinPage } from './join.js';
 import { vault } from './records.js';
+import { cleanForm } from './model.js';
+import { formPage } from './formedit.js';
 import { libraryPage, lookPage, gearPage, roomPage } from './library.js';
 
 const app = document.getElementById('app');
@@ -21,6 +23,7 @@ function view() {
   const [area, id, part, sub] = location.hash.replace(/^#\/?/, '').split('/');
   if (area === 'refs') return [tabs('#/refs'), allRefs(render)];
   if (area === 'library') return (id === 'look' && lookPage(part, render)) || (id === 'gear' && gearPage(part, render)) || (id === 'room' && roomPage()) || libraryPage(render);
+  if (vault.form && area === 'form') return formPage(id, part, render) || recordsPage(render);
   if (vault.form && area === 'join') return vault.open ? joinPage(id, render) : recordsPage(render);
   if (vault.form && area === 'footage') return footagePage(id, render) || recordsPage(render);
   if (vault.form && area === 'watch') return watchPage(id, part, render) || recordsPage(render);
@@ -50,6 +53,10 @@ const arrived = async () => { if (inUse()) return; try { await locker.refresh();
 locker.listen(() => { dropWords(); for (const d of document.querySelectorAll('dialog[open]')) d.dispatchEvent(new Event('cancel', { cancelable: true })); if (/^#\/(join|records\/)/.test(location.hash)) location.hash = '#/records'; else render(); });
 
 await store.open();
+{ // A form saved before sections could be edited gets its section names now.
+  const l = store.get('library');
+  if (l?.form && !l.form.parts[0]?.id) try { l.form = cleanForm(l.form); store.put(l); } catch { /* Left as it was. */ }
+}
 await locker.open();
 await photos.open([...store.all('shoot'), ...store.all('template')]);
 render();

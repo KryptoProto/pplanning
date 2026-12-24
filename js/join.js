@@ -3,7 +3,7 @@ import * as locker from './locker.js';
 import { draw, redraw } from './photos.js';
 import { readBarcode, differs } from './idcard.js';
 import { h, field, longDate, listText, toast, saveFile, pickFile } from './ui.js';
-import { vault, adultOn, idValidOn, filmDate, shootOf, now, log, applyAnswers } from './records.js';
+import { vault, formFor, adultOn, idValidOn, filmDate, shootOf, now, log, applyAnswers } from './records.js';
 import { validEmail } from './footage.js';
 import { performerSigns, releasePdf, pdfName } from './release.js';
 import { formBody, unanswered, signPad, idPhoto } from './form.js';
@@ -30,7 +30,7 @@ async function addId(r, side, note) {
 export function joinPage(id, render) {
   const r = vault.records.find(x => x.id === id);
   if (!r || (r.sentAt && at.get(id) !== 6)) return [h('main', { class: 'band' }, h('h1', null, 'This link has been used'), h('p', { class: 'sub' }, 'Ask the person who sent it for a new one.'), h('a', { class: 'btn', href: '#/records' }, 'Back to records'))];
-  const form = vault.form, doc = shootOf(r), date = filmDate(r), a = r.answers;
+  const form = formFor(r), doc = shootOf(r), date = filmDate(r), a = r.answers;
   if (!r.sentAt && at.get(id) === 6) at.delete(id); // A new version starts from the beginning.
   if (!r.sentAt && doc) a.date = doc.date || '';
   const step = at.get(id) || 0;

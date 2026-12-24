@@ -1,6 +1,6 @@
 // Draws the release from a form file, either to fill in or to read.
 import { h, s, field } from './ui.js';
-import { shortDate, when, vault } from './records.js';
+import { shortDate, when, formFor } from './records.js';
 import { photo } from './locker.js';
 import { content, ageValues } from './release.js';
 
@@ -60,11 +60,11 @@ export function signPad(label, done) {
 const signature = (label, x) => h('div', { class: 'signed' }, h('span', null, label), x ? h('img', { src: x.image, alt: 'Signature' }) : h('p', { class: 'blank' }, 'Not signed yet'), x && h('small', null, `${when(x.at)}. Initials ${x.initials}`));
 export function releaseView(r) {
   const c = content(r), f = c.form;
-  return h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. '))), formBody(f, c.answers, 'read'),
+  return h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. ')), f.shoot && h('p', null, h('b', null, `Shoot: ${f.shoot}`))), formBody(f, c.answers, 'read'),
     h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text), h('div', { class: 'signs' }, signature(f.sign.performer, c.signed), signature(f.sign.producer, c.countersigned))));
 }
 export function ageView(r) {
-  const f = vault.form.age, v = ageValues(r);
+  const f = formFor(r).age, v = ageValues(r);
   return h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. ')), h('p', null, f.text)),
     h('section', { class: 'paper' }, h('dl', { class: 'rows' }, f.rows.map(([k, l, hint]) => h('div', null, h('dt', null, l, hint && h('small', null, hint)), h('dd', null, v[k] || 'Not filled in yet')))),
       h('ul', { class: 'att' }, h('li', null, h('b', null, r.front ? 'Attached: ' : 'Missing: '), f.attached[0]), h('li', null, h('b', null, r.copyAt ? `Kept at ${r.copyAt}: ` : 'Not noted yet: '), f.attached[1])),
