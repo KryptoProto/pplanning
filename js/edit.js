@@ -1,4 +1,5 @@
 import { h, field, pick, toast, uid, plural } from './ui.js';
+import { lensText } from './gear.js';
 import * as store from './store.js';
 import { newShot, shotMissing, FURNITURE } from './model.js';
 import { diagram } from './diagram.js';
@@ -78,7 +79,7 @@ export function sections(doc, render) {
 export function shots(doc, render) {
   const save = redo => { store.save(doc); if (redo) render(); };
   const list = sortable(doc.shots, x => h('div', { class: 'rowbody line' }, h('span', { class: 'n pos' }, doc.shots.indexOf(x) + 1),
-    h('a', { href: `#/plan/${doc.id}/shot/${x.id}` }, h('b', null, x.name || 'Untitled shot'), h('span', null, shotMissing(x).length ? 'Needs details' : `${x.framing}, ${x.lens}, ${x.minutes} min`)),
+    h('a', { href: `#/plan/${doc.id}/shot/${x.id}` }, h('b', null, x.name || 'Untitled shot'), h('span', null, shotMissing(x).length ? 'Needs details' : `${x.framing}, ${lensText(x)}, ${x.minutes} min`)),
     remover(doc.shots, x, 'shot', redo => { save(redo); if (!redo) [...list.children].forEach((li, i) => li.querySelector('.pos').replaceChildren(String(i + 1))); })), save);
   return frame('Shots', `#/plan/${doc.id}/at/shots`, [
     doc.shots.length ? h('p', { class: 'sub' }, 'Drag to reorder. Tap a shot to edit it. The schedule follows the new order, but shot numbers you typed in notes do not.') : h('p', { class: 'sub' }, 'No shots yet.'), list,

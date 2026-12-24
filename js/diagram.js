@@ -1,6 +1,7 @@
 // The room from above, 100 units wide and 98 deep. The top edge is the headboard wall.
 import { s, isDark } from './ui.js';
 import { library, canTurn, cameras } from './model.js';
+import { fullFrame } from './gear.js';
 import { room, lightMap } from './light.js';
 const deg = (y, x) => Math.atan2(y, x) * 180 / Math.PI;
 const cos = a => Math.cos(a * Math.PI / 180), sin = a => Math.sin(a * Math.PI / 180);
@@ -8,8 +9,7 @@ const f1 = n => n.toFixed(1);
 
 // Half the angle of view for 16:9 video, from the lens zoom.
 export const halfAngle = shot => {
-  const mm = 24 * (parseFloat(shot.lens) || 1);
-  return deg(shot.framing === 'Vertical' ? 10.125 : 18, mm);
+  return deg(shot.framing === 'Vertical' ? 10.125 : 18, fullFrame(shot));
 };
 export function inFrame(shot) {
   const half = halfAngle(shot);
