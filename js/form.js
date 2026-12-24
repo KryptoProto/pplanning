@@ -1,6 +1,7 @@
 // Draws the release from a form file, either to fill in or to read.
 import { h, s, field } from './ui.js';
 import { shortDate, when, vault } from './records.js';
+import { content, ageValues } from './release.js';
 
 const walk = function* (fields) { for (const f of fields || []) { yield f; for (const o of f.options || []) yield* walk(o.fields); } };
 export const allFields = form => form.parts.flatMap(p => p.items.flatMap(i => [...walk(i.fields)]));
@@ -57,12 +58,12 @@ export function signPad(label, done) {
 }
 const signature = (label, x) => h('div', { class: 'signed' }, h('span', null, label), x ? h('img', { src: x.image, alt: 'Signature' }) : h('p', { class: 'blank' }, 'Not signed yet'), x && h('small', null, `${when(x.at)}. Initials ${x.initials}`));
 export function releaseView(r) {
-  const f = vault.form;
-  return h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. '))), formBody(f, r.answers, 'read'),
-    h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text), h('div', { class: 'signs' }, signature(f.sign.performer, r.signed), signature(f.sign.producer, r.countersigned))));
+  const c = content(r), f = c.form;
+  return h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. '))), formBody(f, c.answers, 'read'),
+    h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text), h('div', { class: 'signs' }, signature(f.sign.performer, c.signed), signature(f.sign.producer, c.countersigned))));
 }
 export function ageView(r) {
-  const f = vault.form.age, v = { legal: r.legal, dob: shortDate(r.dob), others: r.others, idKind: [r.idType, r.idIssuer].filter(Boolean).join(', '), idNumber: r.idNumber, idExpiry: shortDate(r.idExpiry), checkedAt: when(r.checked?.at), made: shortDate(r.answers.date), titles: r.files.map(x => x.name).join('\n'), links: r.files.map(x => x.links).filter(Boolean).join('\n') };
+  const f = vault.form.age, v = ageValues(r);
   return h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. ')), h('p', null, f.text)),
     h('section', { class: 'paper' }, h('dl', { class: 'rows' }, f.rows.map(([k, l, hint]) => h('div', null, h('dt', null, l, hint && h('small', null, hint)), h('dd', null, v[k] || 'Not filled in yet')))),
       h('ul', { class: 'att' }, h('li', null, h('b', null, r.front ? 'Attached: ' : 'Missing: '), f.attached[0]), h('li', null, h('b', null, r.copyAt ? `Kept at ${r.copyAt}: ` : 'Not noted yet: '), f.attached[1])),

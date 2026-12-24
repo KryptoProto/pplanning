@@ -1,9 +1,10 @@
-// Records behind the lock. This stage keeps everything in memory only, so nothing here is saved or sent.
+// Records behind the lock. Until the encrypted vault is built, everything here is practice and stays in memory only.
 import { uid } from './ui.js';
 import * as store from './store.js';
 
-export const vault = { open: false, form: null, records: [], me: null };
-export const loadForm = f => { vault.form = f; };
+let given = null;
+export const vault = { open: false, practice: true, demo: false, records: [], me: null, get form() { return given || store.get('library')?.form || null; } };
+export const loadForm = f => { given = f; };
 export const now = () => new Date().toISOString();
 export const when = t => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 export const shortDate = d => { if (!d) return 'No date'; const [y, m, n] = d.split('-').map(Number); return new Date(y, m - 1, n).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).replace(',', ''); };
@@ -24,7 +25,7 @@ export function checks(r) {
     { ok: !!r.checked, text: 'Original ID checked', fix: r.sentAt ? 'Check the original ID' : 'Waiting for their details' },
     { ok: adultOn(r.dob, d), text: '18 or older on the filming date', fix: !r.dob ? 'No date of birth yet' : !d ? 'Set the filming date' : 'Under 18 on the filming date' },
     { ok: idValidOn(r.idExpiry, d), text: 'ID valid on the filming date', fix: !r.idExpiry ? 'No ID yet' : !d ? 'Set the filming date' : 'ID expires before filming' },
-    { ok: !!(r.signed && r.countersigned), text: 'Release signed by both of you', fix: r.signed ? 'Needs your signature' : 'Needs their signature' },
+    { ok: !!(r.signed && r.countersigned) && r.answers.date === d, text: 'Release signed by both of you', fix: !r.signed ? 'Needs their signature' : !r.countersigned ? 'Needs your signature' : 'The signed release is for a different filming date, so make a new version' },
   ];
 }
 export const forShoot = id => vault.records.filter(r => r.shoot === id && !r.replaced);
@@ -35,7 +36,7 @@ export function clearToFilm(doc) {
 // A co-star's No is kept on the shot itself, by record id only, so it still blocks the shot while the records are locked.
 export function applyAnswers(r) {
   const doc = shootOf(r);
-  if (!doc || r.me) return;
+  if (!doc || r.me || !vault.demo) return; // Practice answers never reach a real plan.
   for (const x of doc.shots) {
     const no = r.shots[x.id] === 'no';
     x.no = (x.no || []).filter(id => id !== r.id).concat(no ? r.id : []);
@@ -43,7 +44,8 @@ export function applyAnswers(r) {
   }
   store.save(doc);
 }
-export const blocks = x => (x.no || []).filter(id => !(x.without || []).includes(id));
+export const saidNo = x => [...new Set([...(x.no || []), ...vault.records.filter(r => !r.me && r.sentAt && !r.replaced && r.shots[x.id] === 'no').map(r => r.id)])];
+export const blocks = x => saidNo(x).filter(id => !(x.without || []).includes(id));
 export const whoIs = id => { const r = vault.open && vault.records.find(q => q.id === id); return r ? r.legal || r.invitee : 'a co-star'; };
 export function log(r, text) { r.changed = now(); r.history.unshift({ at: r.changed, text }); }
 export const keepUntil = r => { const d = new Date(r.changed); d.setFullYear(d.getFullYear() + 7); return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); };
@@ -56,6 +58,7 @@ export function invite(doc, o) {
 
 // Made-up people for trying the screens.
 export function seed(doc) {
+  vault.demo = true;
   const line = p => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100"><path d="${p}" fill="none" stroke="#14161d" stroke-width="3" stroke-linecap="round"/></svg>`);
   const a = line('M20 70C50 10 70 10 60 60S90 80 110 40 130 80 160 55 200 30 270 60'), b = line('M25 40C60 90 80 10 100 55S150 90 170 35 220 70 275 45');
   const base = { producer: 'Alex Sample', place: 'Sampletown, CA', pay: 'Sample terms: even split, paid monthly.', takedown: 'Sample terms: taken down within 7 days of asking.' };

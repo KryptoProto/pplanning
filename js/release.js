@@ -1,0 +1,70 @@
+// Locks a signed release and turns it into a PDF. What both people signed is kept word for word, so later edits can't reach it.
+import { vault, now, log, shortDate, when } from './records.js';
+import { Pdf, plain } from './pdf.js';
+
+const hash = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const sorted = v => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v;
+const wording = r => JSON.stringify(sorted({ version: r.version, form: r.form || vault.form, answers: r.answers }));
+
+export async function performerSigns(r, sig) {
+  r.form = structuredClone(vault.form);
+  r.signed = { ...sig, at: now(), hash: await hash(wording(r)) };
+}
+export async function producerSigns(r, sig) {
+  if (r.signed.hash && r.signed.hash !== await hash(wording(r))) throw new Error('Something in this release changed after they signed, so it can’t be locked. Start a new version.');
+  const countersigned = { ...sig, at: now() }, content = JSON.stringify(sorted({ version: r.version, form: r.form || vault.form, answers: r.answers, signed: r.signed, countersigned }));
+  r.locked = { content, hash: await hash(content) }; r.countersigned = countersigned;
+  log(r, `Release version ${r.version} signed by both and locked. Fingerprint ${r.locked.hash.slice(0, 12)}`);
+}
+export const content = r => r.locked ? JSON.parse(r.locked.content) : { version: r.version, form: r.form || vault.form, answers: r.answers, signed: r.signed, countersigned: r.countersigned };
+
+const zone = t => t ? `${when(t)} ${new Date(t).toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').at(-1)}` : '';
+async function put(pdf, f, a, indent, no = '') {
+  const v = a[f.id], line = async (label, value) => {
+    const name = f.bare ? no : `${no}${label.replace(/:$/, '')}: `, x = no ? 0 : indent;
+    if (!value || plain(String(value).replace(/\s/g, ' '))) return pdf.text(`${name}${value || 'Left blank'}`, { indent: x, bold: true });
+    if (name) await pdf.text(name.trim(), { indent: x, bold: true, after: 1, keep: 16 });
+    await pdf.text(value, { indent, bold: true });
+  };
+  if (f.type === 'either') for (const o of f.options) {
+    await pdf.text(`[${v === o.value ? 'X' : '  '}] ${o.label}${o.text ? ' ' + o.text : ''}`, { indent, bold: v === o.value });
+    if (v === o.value) for (const x of o.fields || []) await put(pdf, x, a, indent + 20);
+  } else if (f.type === 'tick') await pdf.text(`[${v ? 'X' : '  '}] ${f.label}${v && a[f.id + 'More'] ? `: ${a[f.id + 'More']}` : ''}`, { indent, bold: !!v });
+  else await line(f.label, f.type === 'date' ? v && shortDate(v) : v);
+}
+async function signature(pdf, label, x) {
+  await pdf.text(label, { bold: true, keep: 110, after: 2 });
+  if (!x) return pdf.text('Not signed.');
+  await pdf.picture(x.image, 210, 70); pdf.rule();
+  await pdf.text(`Signed ${zone(x.at)}.${x.initials ? ` Initials: ${x.initials}` : ''}`, { after: 16 });
+}
+async function agePages(pdf, r, f) {
+  pdf.page();
+  await pdf.text(f.title, { size: 19, bold: true, after: 3 }); await pdf.text(f.notes.join('. ') + '.', { grey: .35 }); await pdf.text(f.text, { after: 12 });
+  const v = ageValues(r);
+  for (const [k, l, hint] of f.rows) { await pdf.text(l + (hint ? ` (${hint})` : ''), { size: 9, grey: .35, after: 0, keep: 20 }); await pdf.text(v[k] || 'Not filled in', { bold: true, after: 7 }); }
+  await pdf.text(`[${r.front ? 'X' : '  '}] ${f.attached[0]}`); await pdf.text(`[${r.copyAt ? 'X' : '  '}] ${f.attached[1]}${r.copyAt ? `: ${r.copyAt}` : ''}`, { after: 14 });
+  await signature(pdf, f.signed, r.checked);
+}
+export const ageValues = r => ({ legal: r.legal, dob: r.dob && shortDate(r.dob), others: r.others, idKind: [r.idType, r.idIssuer].filter(Boolean).join(', '), idNumber: r.idNumber, idExpiry: r.idExpiry && shortDate(r.idExpiry), checkedAt: r.checked && zone(r.checked.at), made: r.answers.date && shortDate(r.answers.date), titles: r.files.map(x => x.name).join('\n'), links: r.files.map(x => x.links).filter(Boolean).join('\n') });
+
+// The performer's copy never includes the age record. `locked` can be an earlier version from the same folder.
+export async function releasePdf(r, { age = false, locked = r.locked } = {}) {
+  if (locked && locked.hash !== await hash(locked.content)) throw new Error('This release no longer matches its fingerprint, so no PDF was made.');
+  const c = locked ? JSON.parse(locked.content) : content(r), f = c.form, done = !!(c.signed && c.countersigned);
+  const pdf = new Pdf({ title: f.title, band: vault.practice ? 'PRACTICE COPY WITH MADE-UP DETAILS, NOT A REAL RELEASE' : done ? '' : 'NOT SIGNED BY BOTH YET', foot: `Version ${c.version}${locked ? `. Fingerprint ${locked.hash.slice(0, 16)}` : ''}` });
+  await pdf.text(f.title, { size: 21, bold: true, after: 3 }); await pdf.text(f.notes.join('. ') + '.', { grey: .35, after: 10 });
+  for (const p of f.parts) {
+    if (p.title) { pdf.space(6); await pdf.text(p.title, { size: 14, bold: true, after: 6, keep: 40 }); }
+    for (const i of p.items) {
+      const indent = i.n ? 20 : 0;
+      if (i.text) await pdf.text(`${i.n ? i.n + '. ' : ''}${i.text}`, { keep: i.fields ? 20 : 0 });
+      for (const [j, x] of (i.fields || []).entries()) await put(pdf, x, c.answers, indent, !i.text && i.n && j === 0 ? `${i.n}. ` : '');
+    }
+  }
+  pdf.space(8); await pdf.text(f.sign.title, { size: 14, bold: true, after: 6, keep: 130 }); await pdf.text(f.sign.text, { after: 12 });
+  await signature(pdf, f.sign.performer, c.signed); await signature(pdf, f.sign.producer, c.countersigned);
+  if (age) await agePages(pdf, r, f.age);
+  return pdf.blob();
+}
+export const pdfName = (r, version, kind) => `${kind}-${r.answers.date || 'undated'}-v${version}.pdf`;
