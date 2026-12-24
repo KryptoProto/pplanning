@@ -1,5 +1,5 @@
 // Making, unlocking, backing up and changing the vault.
-import { h, field, toast, ask, plural, saveFile, pickFile, today } from './ui.js';
+import { h, OTHER, field, toast, ask, plural, saveFile, pickFile, today } from './ui.js';
 import { vault, shortDate, shootName, filmDate } from './records.js';
 import * as locker from './locker.js';
 import * as drive from './drive.js';
@@ -40,7 +40,7 @@ function showWords(render) {
     h('p', { class: 'keywords' }, words), h('p', { class: 'sub' }, 'Print it or write it down, and keep it away from your phone. It won’t be shown again.'),
     h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: e => run(e, 'Making the page', async () => saveFile('recovery-key.pdf', await wordsPdf(words))) }, 'Save a page to print')),
     field('Type the last 4 characters to show you have it', '', v => { typed = v; }, { class: 'short' }),
-    h('button', { class: 'main', onclick: () => { if (typed.trim().toUpperCase() !== words.slice(-4)) return toast('Those aren’t the last 4 characters.'); words = making = null; render(); toast('Your records are ready'); } }, 'I have it'));
+    h('button', { class: 'main', onclick: () => { if (typed.trim().toUpperCase() !== words.slice(-4)) return toast('Those aren’t the last 4 characters.'); words = making = null; opened(render); toast('Your records are ready'); } }, 'I have it'));
 }
 
 function restoreBox(render) {
@@ -57,8 +57,25 @@ function restoreBox(render) {
 }
 const chooseBackup = render => async () => { const f = await pickFile(''); if (f) { restoring = { file: f }; render(); } };
 
-// The shoot you came from to unlock. Unlocking takes you back to it.
-export const returnTo = { page: '' };
+// The page to open once records are open. It's kept through setup and a Google sign-in, and dropped if you go somewhere else.
+const NEXT = 'planner-next';
+export const goNext = to => { sessionStorage.setItem(NEXT, to); location.hash = '#/records'; };
+export const dropNext = () => sessionStorage.removeItem(NEXT);
+const opened = render => { const to = sessionStorage.getItem(NEXT); dropNext(); if (/^#\/(plan|records)\//.test(to || '')) location.hash = to; else render(); };
+// Asks for the passphrase where you are, then opens the page you wanted.
+export async function openFirst(to, action, render) {
+  if (vault.demo) { vault.open = true; if (location.hash === to) render(); else location.hash = to; return; }
+  if (!locker.made() || locker.damaged()) return goNext(to);
+  for (let text = 'Your records are locked.'; ;) {
+    const pass = await ask({ title: 'Type your passphrase', text, field: 'Passphrase', secret: true, action, other: 'I forgot it' });
+    if (pass === OTHER) { forgot = true; return goNext(to); }
+    if (!pass) return;
+    toast('Unlocking');
+    try { await locker.unlock({ pass }); } catch (e) { text = e.message; continue; }
+    if (location.hash === to) render(); else location.hash = to;
+    return;
+  }
+}
 // Records made on another device have to be found before a new set is started here. This says what that is waiting for.
 function looking() {
   const { phase, text } = drive.status;
@@ -82,10 +99,10 @@ export function lockScreen(render) {
       h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: chooseBackup(render) }, 'Restore a backup')));
   }
   let pass = '', key = '', next = '', again = '';
-  const form = forgot ? h('form', { class: 'task', onsubmit: e => { e.preventDefault(); const w = weak(next, again); if (w) return toast(w); run(e, 'Opening', async () => { await locker.change({ words: key }, { pass: next }); await locker.unlock({ pass: next }); forgot = false; render(); toast('New passphrase set'); }); } },
+  const form = forgot ? h('form', { class: 'task', onsubmit: e => { e.preventDefault(); const w = weak(next, again); if (w) return toast(w); run(e, 'Opening', async () => { await locker.change({ words: key }, { pass: next }); await locker.unlock({ pass: next }); forgot = false; opened(render); toast('New passphrase set'); }); } },
     h('h2', null, 'Use your recovery key'), field('Recovery key', '', v => { key = v; }, { placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX' }), mark(secret('New passphrase', v => { next = v; }, { hint: `At least ${LEAST} characters.` })), mark(secret('Type it again', v => { again = v; })), show(() => form),
     h('div', { class: 'row' }, h('button', { class: 'main' }, 'Open and set passphrase'), h('button', { type: 'button', class: 'quiet', onclick: () => { forgot = false; render(); } }, 'Back')))
-    : h('form', { class: 'task', onsubmit: e => { e.preventDefault(); if (!pass) return toast('Type your passphrase.'); run(e, 'Unlocking', async () => { await locker.unlock({ pass }); const to = returnTo.page; returnTo.page = ''; if (to) location.hash = to; else render(); }); } },
+    : h('form', { class: 'task', onsubmit: e => { e.preventDefault(); if (!pass) return toast('Type your passphrase.'); run(e, 'Unlocking', async () => { await locker.unlock({ pass }); opened(render); }); } },
       h('h2', null, 'Records are locked'), mark(secret('Passphrase', v => { pass = v; })), show(() => form), h('button', { class: 'main' }, 'Unlock'),
       h('button', { type: 'button', class: 'quiet', onclick: () => { forgot = true; render(); } }, 'I forgot my passphrase'));
   return h('div', null, form, h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: chooseBackup(render) }, 'Restore a backup')));

@@ -56,17 +56,18 @@ export function toast(text, action, run) {
   timer = setTimeout(hide, action ? 9000 : 4000);
 }
 
-export function ask({ title, text, action, danger, field, value = '', other }) {
+export const OTHER = Symbol('other');
+export function ask({ title, text, action, danger, field, value = '', other, secret }) {
   return new Promise(done => {
-    const input = field && h('input', { id: 'ask-field', value, required: true, autocomplete: 'off' });
+    const input = field && h('input', { id: 'ask-field', value, required: true, autocomplete: secret ? 'current-password' : 'off', type: secret ? 'password' : 'text', spellcheck: secret ? 'false' : null, autocapitalize: secret ? 'none' : null });
     const close = v => { box.close(); box.remove(); done(v); };
     const box = h('dialog', { 'aria-labelledby': 'ask-title', oncancel: e => { e.preventDefault(); close(null); } },
-      h('form', { onsubmit: e => { e.preventDefault(); close(input ? input.value.trim() || null : true); } },
+      h('form', { onsubmit: e => { e.preventDefault(); close(input ? (secret ? input.value : input.value.trim()) || null : true); } },
         h('h2', { id: 'ask-title' }, title), [text].flat().filter(Boolean).map(t => h('p', null, t)),
         field && h('label', { class: 'field' }, h('span', null, field), input),
         h('div', { class: 'row' },
           h('button', { type: 'button', class: 'quiet', onclick: () => close(null) }, 'Cancel'),
-          other && h('button', { type: 'button', class: 'main', onclick: () => close('other') }, other),
+          other && h('button', { type: 'button', class: secret ? 'quiet' : 'main', onclick: () => close(OTHER) }, other),
           h('button', { class: danger ? 'danger' : 'main' }, action))));
     document.body.append(box);
     box.showModal();

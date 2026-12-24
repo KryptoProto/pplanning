@@ -3,7 +3,7 @@ import { h, field, toast, ask, menu, plural, listText, saveFile, pickFile, today
 import { sha256 } from '../lib/noble/sha2.js';
 import * as locker from './locker.js';
 import { hex } from './crypt.js';
-import { returnTo, lockScreen, inTheWay, vaultTools, plainWarning } from './lockscreen.js';
+import { openFirst, lockScreen, inTheWay, vaultTools, plainWarning } from './lockscreen.js';
 import { differs } from './idcard.js';
 import * as store from './store.js';
 import { vault, checks, clearToFilm, folderName, shootOf, shootName, shortDate, when, keepUntil, invite, log, now, idFacts, idChecked, formOf, formFor } from './records.js';
@@ -80,14 +80,14 @@ export function recordsPage(render) {
     h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: () => { if (vault.demo) { vault.open = false; render(); } else locker.lock(); } }, 'Lock now')))];
 }
 
-export function clearBox(doc) {
+export function clearBox(doc, render) {
   if (!vault.form) return null;
   // The words "Clear to film" appear only when every check has been made and has passed. Any other state gets a different heading.
   if (!vault.open) {
     const [why, go] = !vault.demo && locker.damaged() ? ['The records on this device can’t be read right now, so the planner can’t check IDs or releases. Don’t start filming yet.', 'Open Records']
       : !vault.demo && !locker.made() ? ['Your records aren’t set up on this device, so nobody’s ID or release was checked. Set them up first. Don’t start filming yet.', 'Set up records']
       : ['Your records are locked, so the planner can’t check IDs or releases. Unlock them to run the check. Don’t start filming yet.', 'Unlock to check'];
-    return h('section', { id: 'clear', class: 'band clear' }, h('h2', null, 'Not checked yet'), h('p', { class: 'sub' }, why), h('a', { class: 'btn', href: '#/records', onclick: () => { returnTo.page = `#/plan/${doc.id}/at/clear`; } }, go));
+    return h('section', { id: 'clear', class: 'band clear' }, h('h2', null, 'Not checked yet'), h('p', { class: 'sub' }, why), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => openFirst(`#/plan/${doc.id}/at/clear`, 'Unlock', render) }, go), h('button', { class: 'quiet', onclick: () => openFirst(`#/records/invite/${doc.id}`, 'Unlock and invite', render) }, 'Invite co-star')));
   }
   const c = clearToFilm(doc), unsure = !vault.demo && (locker.unread() > 0 || !!locker.other());
   if (unsure) c.ok = false;

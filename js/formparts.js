@@ -13,6 +13,11 @@ export const order = form => numbered(form).map(i => i.id).join(' ');
 export function inUse(form) {
   let n = 0;
   const parts = live(form).map(([p, items]) => ({ title: p.title, items: items.map(i => ({ ...(i.n && { n: ++n }), ...(i.text && { text: i.text }), ...(i.fields && { fields: i.fields }) })) }));
+  // {point:name} in a choice becomes the number of the point that holds that answer, so it stays right after a reorder. If that point is off, its sentence goes.
+  const at = id => parts.flatMap(p => p.items).find(i => inside(i).some(f => f.id === id))?.n;
+  const fill = t => t.replace(/[^.!?]*\{point:(\w+)\}[^.!?]*[.!?]?/g, (s, id) => at(id) ? s.replaceAll(`{point:${id}}`, at(id)) : '').trim();
+  const point = f => f.options ? { ...f, options: f.options.map(o => ({ ...o, ...(o.text && { text: fill(o.text) }) })) } : f;
+  for (const p of parts) for (const i of p.items) if (i.fields) i.fields = i.fields.map(point);
   return structuredClone({ title: form.title, notes: form.notes, parts, sign: form.sign, age: form.age });
 }
 // Points that mention other points by number, when those numbers may have changed since the wording was last checked.

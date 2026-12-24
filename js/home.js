@@ -1,4 +1,4 @@
-import { h, longDate, today, plural, listText, ask, menu, toast, pickFile, saveFile } from './ui.js';
+import { h, OTHER, longDate, today, plural, listText, ask, menu, toast, pickFile, saveFile } from './ui.js';
 import { vault } from './records.js';
 import * as locker from './locker.js';
 import * as drive from './drive.js';
@@ -45,7 +45,7 @@ export function planMenu(doc, render) {
         `This deletes the ${shoot ? 'plan' : 'template'}${linked ? ' from this device and your other devices, and moves its plan file to the trash in Google Drive' : ' from this device'}. Its reference pictures and recordings go too, unless another plan uses them. You can’t undo this here.`,
         shoot && linked && 'Its folder in Google Drive stays, with any footage in it. If you don’t need it, delete the folder in Google Drive.',
       ] });
-      if (yes === 'other') return file();
+      if (yes === OTHER) return file();
       if (yes) { await store.remove(doc.id); again(); toast('Deleted'); }
     }, true],
   ]);

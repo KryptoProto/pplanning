@@ -5,7 +5,7 @@ import * as photos from './photos.js';
 import { refsPage, allRefs, cameFrom } from './refs.js';
 import * as drive from './drive.js';
 import * as locker from './locker.js';
-import { returnTo, wordsShowing, dropWords } from './lockscreen.js';
+import { dropNext, wordsShowing, dropWords } from './lockscreen.js';
 import { plan, jump } from './plan.js';
 import { shotPage } from './shot.js';
 import * as edit from './edit.js';
@@ -65,7 +65,7 @@ function render() {
   const m = location.hash.match(/\/at\/([^/]+)$/);
   if (m) jump(m[1], 'instant');
 }
-addEventListener('hashchange', () => { if (location.hash !== '#/records') returnTo.page = ''; remember(); scrollTo({ top: 0, behavior: 'instant' }); render(); putBack(); if (!inUse()) locker.refresh().then(y => y && render()).catch(e => toast(e.message)); });
+addEventListener('hashchange', () => { if (location.hash !== '#/records') dropNext(); remember(); scrollTo({ top: 0, behavior: 'instant' }); render(); putBack(); if (!inUse()) locker.refresh().then(y => y && render()).catch(e => toast(e.message)); });
 // A page someone may be typing or signing on is left alone when something arrives from Drive.
 const inUse = () => vault.handed || wordsShowing() || /^#\/(join|records\/)/.test(location.hash);
 const arrived = async () => { if (inUse()) return; if (dragging()) return setTimeout(arrived, 400); try { await locker.refresh(); } catch (e) { toast(e.message); } if (!inUse() && !(location.hash === '#/records' && (document.querySelector('.task :focus') || [...document.querySelectorAll('.task input')].some(i => i.value)))) render(); };
