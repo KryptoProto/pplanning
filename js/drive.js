@@ -79,6 +79,22 @@ async function folder(s) {
   keep(s);
   return s.root;
 }
+// Each shoot has a folder of its own for its references. One used in several plans goes with the first shoot that has it.
+async function refFolder(s, ref) {
+  const doc = plans().find(d => d.refs.some(r => r.photo === ref || r.clip === ref)), was = (s.shoots ||= {})[doc.id];
+  if (was) { const f = await meta(was.file); if (f && !f.trashed) return was.file; }
+  const q = new URLSearchParams({ q: `appProperties has { key='shoot' and value='${doc.id}' } and trashed=false`, fields: 'files(id,name)' });
+  const f = (await call(`${API}/files?${q}`)).files[0] || await call(`${API}/files?fields=id,name`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: doc.name, mimeType: 'application/vnd.google-apps.folder', parents: [await folder(s)], appProperties: { planner: 'shoot-folder', shoot: doc.id } }) });
+  s.shoots[doc.id] = { file: f.id, name: f.name }; keep(s);
+  return f.id;
+}
+// A folder follows its shoot's name.
+async function renameFolders(s) {
+  for (const [id, f] of Object.entries(s.shoots || {})) {
+    const name = store.get(id)?.name;
+    if (name && name !== f.name) { await change(f.file, { name }); f.name = name; keep(s); }
+  }
+}
 
 // Puts a second version beside the first, so neither is lost.
 const DEVICE = ' (from another device)', HERE = ' (from this device)';
@@ -149,6 +165,7 @@ async function one(s, id, f) {
 // Photos never change once saved, so each one only needs copying to where it's missing.
 const wanted = () => new Set([...photos.usedIn(plans()), ...photos.clipsIn(plans())]);
 async function pictures(s) {
+  await renameFolders(s);
   const need = photos.usedIn(plans()), there = new Map((await list('photo')).map(f => [f.appProperties.photo, f]));
   let fresh = false;
   for (const id of need) {
@@ -157,7 +174,7 @@ async function pictures(s) {
     if (!f && mine) {
       const file = was?.file && (await meta(was.file))?.trashed !== true ? was.file : await newId();
       s.photos[id] = { file }; keep(s);
-      const edge = 'planner' + uid(), about = { id: file, name: `ref-${id.slice(0, 8)}.jpg`, mimeType: 'image/jpeg', parents: [await folder(s)], appProperties: { planner: 'photo', photo: id } };
+      const edge = 'planner' + uid(), about = { id: file, name: `ref-${id.slice(0, 8)}.jpg`, mimeType: 'image/jpeg', parents: [await refFolder(s, id)], appProperties: { planner: 'photo', photo: id } };
       const body = new Blob([`--${edge}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(about)}\r\n--${edge}\r\nContent-Type: image/jpeg\r\n\r\n`, await photos.read(id), `\r\n--${edge}--`]);
       await call(`${UP}/files?uploadType=multipart&fields=id`, { method: 'POST', exists: true, headers: { 'Content-Type': `multipart/related; boundary=${edge}` }, body });
     }
@@ -186,7 +203,7 @@ async function clips(s, there) {
     }
     if (!up) {
       const file = await newId();
-      const r = await call(`${UP}/files?uploadType=resumable&fields=id`, { method: 'POST', answer: true, headers: { 'Content-Type': 'application/json', 'X-Upload-Content-Type': blob.type, 'X-Upload-Content-Length': String(blob.size) }, body: JSON.stringify({ id: file, name: `ref-${id.slice(0, 8)}.${blob.type === 'video/webm' ? 'webm' : 'mp4'}`, mimeType: blob.type, parents: [await folder(s)], appProperties: { planner: 'clip', clip: id } }) });
+      const r = await call(`${UP}/files?uploadType=resumable&fields=id`, { method: 'POST', answer: true, headers: { 'Content-Type': 'application/json', 'X-Upload-Content-Type': blob.type, 'X-Upload-Content-Length': String(blob.size) }, body: JSON.stringify({ id: file, name: `ref-${id.slice(0, 8)}.${blob.type === 'video/webm' ? 'webm' : 'mp4'}`, mimeType: blob.type, parents: [await refFolder(s, id)], appProperties: { planner: 'clip', clip: id } }) });
       up = r.headers.get('Location');
       if (!r.ok || !up?.startsWith(UP)) throw new Error('Google Drive did not accept that recording. It’s safe on this device.');
       s.photos[id] = { file, up }; keep(s); at = 0;
@@ -218,7 +235,7 @@ async function pass() {
     const u = (await call(`${API}/about?fields=user(permissionId,emailAddress)`)).user;
     if (s.account && s.account !== u.permissionId) {
       if (!await ask({ title: 'Use this Google account instead?', text: `This device was saving to ${s.email}. You signed in as ${u.emailAddress}. Switching saves a copy of every plan on this device to the new account. The old account keeps its files.`, action: 'Switch account' })) { sessionStorage.removeItem('planner-token'); throw new SignIn(); }
-      s = { ...link(), root: null, files: {}, photos: {} };
+      s = { ...link(), root: null, files: {}, photos: {}, shoots: {} };
     }
     Object.assign(s, { account: u.permissionId, email: u.emailAddress }); keep(s);
     checked = token();
