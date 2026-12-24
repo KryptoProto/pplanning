@@ -59,7 +59,7 @@ export function footagePage(id, render) {
         : [field('Google account email', email, v => { email = v; }, { type: 'email', hint: r.email ? 'They gave this when they signed. Check it with them.' : 'Ask them which account they want to use.' }), a && h('p', { class: 'sub' }, 'Their access has ended.'), h('button', { class: 'main', onclick: grant }, 'Give access'), noGoogle(r.legal)]);
   };
   return frame('Footage', `#/plan/${id}`, [note(), h('h2', null, doc.name),
-    h('p', { class: 'sub' }, `In your Google Drive: Footage, then ${doc.name}, with a folder for each section below. Your records stay in a separate folder that is never shared.`),
+    h('p', { class: 'sub' }, `In your Google Drive: this shoot’s folder, then Footage, with a folder for each section below. Only those two folders are ever shared, never the shoot’s documents or IDs.`),
     h('details', { class: 'fold' }, h('summary', null, 'How to add footage'), h('ol', { class: 'howto' }, h('li', null, 'Upload the video in the Google Drive app, outside the Footage folder. The app handles large files better than a web page.'), h('li', null, 'Come back here and tap Choose from Drive under the right section. The planner can only see files you choose or that it made itself.'), h('li', null, 'The planner moves the file into that section’s folder.'))),
     SECTIONS.map(section),
     h('h2', null, 'Who can download'), h('p', { class: 'sub' }, 'Each folder is shared with one email at a time and never by open link. Google Drive doesn’t tell the planner who has downloaded what.'),

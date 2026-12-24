@@ -1,4 +1,4 @@
-import { h, longDate, today, plural, ask, menu, toast, pickFile, saveFile } from './ui.js';
+import { h, longDate, today, plural, listText, ask, menu, toast, pickFile, saveFile } from './ui.js';
 import { vault } from './records.js';
 import * as drive from './drive.js';
 import * as store from './store.js';
@@ -49,6 +49,7 @@ export function driveBox() {
   const at = drive.lastSaved() && new Date(drive.lastSaved()).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const say = !drive.linked() ? 'Not connected. Your plans are only on this device.' : { busy: text || 'Saving to Google Drive.', ok: n ? left : !store.all('shoot').length && !store.all('template').length ? 'Connected. There are no plans on this device or in your Drive yet.' : `Everything is saved to Google Drive. Last checked ${at}.`, offline: `You’re offline. ${left || 'Nothing is waiting.'} Saving starts again when you reconnect.`, signin: `Google signs you out after about an hour. Sign in again to save. ${left}`, error: `${text} ${left}` }[phase];
   return [h('h2', null, 'Google Drive'), h('p', { class: phase === 'error' ? 'care' : 'sub', role: 'status' }, say), drive.linked() && h('p', { class: 'sub' }, drive.account()),
+    drive.status.shared.length > 0 && h('div', { class: 'care' }, h('b', null, 'Someone else can open part of your Drive folder'), h('p', null, `${listText(drive.status.shared)} ${drive.status.shared.length === 1 ? 'is' : 'are'} shared in Google Drive. Only an Unedited or Edited folder should ever be shared. Open Google Drive and remove the other people.`)),
     h('div', { class: 'row' }, phase === 'signin' ? h('button', { class: 'main', onclick: drive.signIn }, drive.linked() ? 'Sign in again' : 'Connect Google Drive') : h('button', { class: 'quiet', disabled: phase === 'busy', onclick: () => drive.sync() }, 'Save now'),
       drive.linked() && h('button', { class: 'quiet', onclick: async () => { if (await ask({ title: 'Disconnect this device?', text: 'Plans stay on this device and in your Google Drive. They stop updating each other.', action: 'Disconnect' })) drive.disconnect(); } }, 'Disconnect'))];
 }
