@@ -3,7 +3,7 @@ import { h, field, toast, ask, menu, plural, listText, saveFile, pickFile, today
 import { sha256 } from '../lib/noble/sha2.js';
 import * as locker from './locker.js';
 import { hex } from './crypt.js';
-import { lockScreen, inTheWay, vaultTools, plainWarning } from './lockscreen.js';
+import { returnTo, lockScreen, inTheWay, vaultTools, plainWarning } from './lockscreen.js';
 import { differs } from './idcard.js';
 import * as store from './store.js';
 import { vault, checks, clearToFilm, folderName, shootOf, shootName, shortDate, when, keepUntil, invite, log, now, idFacts, idChecked, formOf, formFor } from './records.js';
@@ -82,10 +82,17 @@ export function recordsPage(render) {
 
 export function clearBox(doc) {
   if (!vault.form) return null;
-  const c = clearToFilm(doc);
-  if (!vault.open) return h('section', { id: 'clear', class: 'band clear' }, h('div', { class: 'bar' }, h('h2', null, 'Clear to film'), h('a', { class: 'btn', href: '#/records' }, 'Unlock')), h('p', { class: 'sub' }, 'Unlock your records to see who still needs an ID check or a signature, and to share footage.'));
-  const why = !doc.date ? 'Set the filming date first.' : !c.people.some(r => r.me) ? 'Add your own record first.' : 'Don’t start until every line below is ticked.';
-  return h('section', { id: 'clear', class: 'band clear' + (c.ok ? ' go' : '') }, h('div', { class: 'bar' }, h('h2', null, c.ok ? 'Clear to film' : 'Not clear to film'), h('a', { class: 'btn', href: '#/records/invite/' + doc.id }, 'Invite co-star')),
+  // The words "Clear to film" appear only when every check has been made and has passed. Any other state gets a different heading.
+  if (!vault.open) {
+    const [why, go] = !vault.demo && locker.damaged() ? ['The records on this device can’t be read right now, so the planner can’t check IDs or releases. Don’t start filming yet.', 'Open Records']
+      : !vault.demo && !locker.made() ? ['Your records aren’t set up on this device, so nobody’s ID or release was checked. Set them up first. Don’t start filming yet.', 'Set up records']
+      : ['Your records are locked, so the planner can’t check IDs or releases. Unlock them to run the check. Don’t start filming yet.', 'Unlock to check'];
+    return h('section', { id: 'clear', class: 'band clear' }, h('h2', null, 'Not checked yet'), h('p', { class: 'sub' }, why), h('a', { class: 'btn', href: '#/records', onclick: () => { returnTo.page = `#/plan/${doc.id}/at/clear`; } }, go));
+  }
+  const c = clearToFilm(doc), unsure = !vault.demo && (locker.unread() > 0 || !!locker.other());
+  if (unsure) c.ok = false;
+  const why = unsure ? 'Some of your records couldn’t be opened or joined, so this check can’t pass. Open Records to see why.' : !doc.date ? 'Set the filming date first.' : !c.people.some(r => r.me) ? 'Add your own record first.' : 'Don’t start until every line below is ticked.';
+  return h('section', { id: 'clear', class: 'band clear' + (c.ok ? ' go' : '') }, h('div', { class: 'bar' }, h('h2', null, c.ok ? 'Clear to film' : 'Not ready to film'), h('a', { class: 'btn', href: '#/records/invite/' + doc.id }, 'Invite co-star')),
     !c.people.some(r => r.me) && h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => {
       if (!vault.me) { const name = await ask({ title: 'Add yourself', text: 'You sign as performer first, then as producer.', field: 'Your legal name', action: 'Continue' }); if (!name) return; vault.me = name; }
       const own = vault.records.find(r => r.me), keep = own ? Object.fromEntries(['legal', 'dob', 'others', 'otherNames', 'idType', 'idIssuer', 'idNumber', 'idExpiry', 'front', 'back', 'scan'].map(k => [k, own[k]])) : {};
@@ -165,7 +172,7 @@ export function recordPage(id, render) {
     h('h2', null, 'Release'), h('details', { class: 'fold' }, h('summary', null, `Version ${r.version}, ${locked ? 'signed and locked' : 'waiting for your signature'}`), releaseView(r)),
     !locked && signBox(),
     locked && h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: save({}, r.version, 'release') }, 'Performer’s copy'), h('button', { class: 'quiet', onclick: save({ age: true }, r.version, 'release-and-age-record') }, 'Your copy, with the age record'), h('button', { class: 'quiet', onclick: async () => {
-      if (!await ask({ title: 'Make a new version?', text: `Version ${r.version} stays in the folder unchanged. The new one needs both signatures, and you are not clear to film until it has them.`, action: 'Make new version' })) return;
+      if (!await ask({ title: 'Make a new version?', text: `Version ${r.version} stays in the folder unchanged. The new one needs both signatures, and the shoot isn’t ready to film until it has them.`, action: 'Make new version' })) return;
       (r.old ||= []).push({ version: r.version, locked: r.locked }); r.version++; r.signed = r.countersigned = r.locked = r.form = null; r.sentAt = null; log(r, `Version ${r.version} started`); if (r.me) location.hash = '#/join/' + r.id; else handOver(r);
     } }, 'Change the release')),
     (r.old || []).some(o => o.locked) && h('div', null, h('h3', null, 'Earlier versions'), h('div', { class: 'row' }, r.old.filter(o => o.locked).map(o => h('button', { class: 'quiet', onclick: save({ locked: o.locked }, o.version, 'release') }, `Version ${o.version} PDF`)))),

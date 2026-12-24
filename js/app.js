@@ -5,7 +5,7 @@ import * as photos from './photos.js';
 import { refsPage, allRefs, cameFrom } from './refs.js';
 import * as drive from './drive.js';
 import * as locker from './locker.js';
-import { wordsShowing, dropWords } from './lockscreen.js';
+import { returnTo, wordsShowing, dropWords } from './lockscreen.js';
 import { plan, jump } from './plan.js';
 import { shotPage } from './shot.js';
 import * as edit from './edit.js';
@@ -65,10 +65,10 @@ function render() {
   const m = location.hash.match(/\/at\/([^/]+)$/);
   if (m) jump(m[1], 'instant');
 }
-addEventListener('hashchange', () => { remember(); scrollTo({ top: 0, behavior: 'instant' }); render(); putBack(); if (!inUse()) locker.refresh().then(y => y && render()).catch(e => toast(e.message)); });
+addEventListener('hashchange', () => { if (location.hash !== '#/records') returnTo.page = ''; remember(); scrollTo({ top: 0, behavior: 'instant' }); render(); putBack(); if (!inUse()) locker.refresh().then(y => y && render()).catch(e => toast(e.message)); });
 // A page someone may be typing or signing on is left alone when something arrives from Drive.
 const inUse = () => vault.handed || wordsShowing() || /^#\/(join|records\/)/.test(location.hash);
-const arrived = async () => { if (inUse()) return; if (dragging()) return setTimeout(arrived, 400); try { await locker.refresh(); } catch (e) { toast(e.message); } if (!inUse() && !(location.hash === '#/records' && document.querySelector('.task :focus'))) render(); };
+const arrived = async () => { if (inUse()) return; if (dragging()) return setTimeout(arrived, 400); try { await locker.refresh(); } catch (e) { toast(e.message); } if (!inUse() && !(location.hash === '#/records' && (document.querySelector('.task :focus') || [...document.querySelectorAll('.task input')].some(i => i.value)))) render(); };
 locker.listen(() => { dropWords(); for (const d of document.querySelectorAll('dialog[open]')) d.dispatchEvent(new Event('cancel', { cancelable: true })); if (/^#\/(join|records\/)/.test(location.hash)) location.hash = '#/records'; else render(); });
 
 await store.open();
@@ -79,7 +79,7 @@ await store.open();
 await locker.open();
 await photos.open([...store.all('shoot'), ...store.all('template')]);
 render();
-drive.start(arrived, () => document.getElementById('drive')?.replaceChildren(...driveBox().filter(Boolean)));
+drive.start(arrived, () => { document.getElementById('drive')?.replaceChildren(...driveBox().filter(Boolean)); if (document.getElementById('looking')) render(); });
 store.otherTab(render);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
