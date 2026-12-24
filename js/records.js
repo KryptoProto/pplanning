@@ -3,7 +3,7 @@ import { uid } from './ui.js';
 import * as store from './store.js';
 import { inUse } from './formparts.js';
 
-export const vault = { open: false, demo: false, handed: null, records: [], me: null, get practice() { return this.demo; }, get form() { return store.get('library')?.form || null; }, usual: {} };
+export const vault = { open: false, demo: false, handed: null, records: [], me: null, inbox: null, get practice() { return this.demo; }, get form() { return store.get('library')?.form || null; }, usual: {} };
 // A shoot uses the main form unless it was given its own. Once someone signs, their copy never changes.
 export const formOf = doc => inUse(doc?.form || vault.form);
 export const formFor = r => r.form || { ...formOf(shootOf(r)), shoot: shootName(r) };
@@ -25,15 +25,16 @@ export const idFacts = r => JSON.stringify([r.legal, r.dob, r.idType, r.idIssuer
 export const idChecked = r => !!r.checked && r.checked.of === idFacts(r);
 // The four things every performer needs. There is no way to skip one.
 export function checks(r) {
-  const d = filmDate(r);
+  // The birth date on the ID's barcode counts too, so a wrong typed date can't pass someone who is under 18.
+  const d = filmDate(r), scanned = !r.scan?.dob || adultOn(r.scan.dob, d);
   return [
     { ok: idChecked(r), text: 'Original ID checked', fix: r.checked ? 'Details changed after the check, so check it again' : r.sentAt ? 'Check the original ID' : 'Waiting for their details' },
-    { ok: adultOn(r.dob, d), text: '18 or older on the filming date', fix: !r.dob ? 'No date of birth yet' : !d ? 'Set the filming date' : 'Under 18 on the filming date' },
+    { ok: adultOn(r.dob, d) && scanned, text: '18 or older on the filming date', fix: !r.dob ? 'No date of birth yet' : !d ? 'Set the filming date' : adultOn(r.dob, d) ? 'The barcode on their ID says under 18' : 'Under 18 on the filming date' },
     { ok: idValidOn(r.idExpiry, d), text: 'ID valid on the filming date', fix: !r.idExpiry ? 'No ID yet' : !d ? 'Set the filming date' : 'ID expires before filming' },
     { ok: !!(r.signed && r.countersigned) && r.answers.date === d, text: 'Release signed by both of you', fix: !r.signed ? 'Needs their signature' : !r.countersigned ? 'Needs your signature' : 'The signed release is for a different filming date, so make a new version' },
   ];
 }
-export const forShoot = id => vault.records.filter(r => r.shoot === id && !r.replaced);
+export const forShoot = id => vault.records.filter(r => r.shoot === id && !r.off);
 export function clearToFilm(doc) {
   const people = forShoot(doc.id);
   return { people, ok: !!doc.date && people.some(r => r.me) && people.every(r => checks(r).every(c => c.ok)) };
@@ -41,7 +42,7 @@ export function clearToFilm(doc) {
 // A co-star's No is kept on the shot itself, by record id only, so it still blocks the shot while the records are locked.
 export function applyAnswers(r) {
   const doc = shootOf(r);
-  if (!doc || r.me) return;
+  if (!doc || r.me || r.off) return;
   for (const x of doc.shots) {
     const no = r.shots[x.id] === 'no';
     x.no = (x.no || []).filter(id => id !== r.id).concat(no ? r.id : []);
@@ -49,7 +50,7 @@ export function applyAnswers(r) {
   }
   store.save(doc);
 }
-export const saidNo = x => [...new Set([...(x.no || []), ...vault.records.filter(r => !r.me && r.sentAt && !r.replaced && r.shots[x.id] === 'no').map(r => r.id)])];
+export const saidNo = x => [...new Set([...(x.no || []), ...vault.records.filter(r => !r.me && r.sentAt && !r.off && r.shots[x.id] === 'no').map(r => r.id)])];
 export const blocks = x => saidNo(x).filter(id => !(x.without || []).includes(id));
 export function saidNoGone(r) {
   const doc = shootOf(r);

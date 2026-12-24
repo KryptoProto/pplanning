@@ -16,3 +16,11 @@ Encrypted records use Argon2id and SHA-256 from [noble-hashes](https://github.co
 - The vault key is wrapped by a key made from the passphrase (Argon2id, 64 MiB, 3 passes) and by a key made from a 160-bit recovery key. Neither is ever stored.
 - Saves only add items. An item's name is the SHA-256 of its encrypted bytes, and each version names the one before it.
 - Google Drive receives encrypted bytes. It can still see how many locked files belong to a shoot, their sizes and when they were saved.
+
+## Invitation links
+
+- `worker/` holds a small online inbox for Cloudflare Workers. It uses SQLite-backed Durable Objects and fits the free plan. To use your own, set `SITE` in `worker/wrangler.jsonc`, deploy it, then put its address in `js/config.js` and in the content security policy in `index.html`.
+- The secret part of a link is after the `#`, so browsers never send it. It makes the key for the invitation and the code that allows sending. The inbox stores only a SHA-256 of each code.
+- Answers and ID photos are locked on the sender's phone to a P-256 key made for that link (ECDH, HKDF-SHA-256, AES-GCM). The matching key stays in the producer's vault, so the link alone can't open what was sent.
+- What arrives is checked against the invitation before it is saved. It is deleted from the inbox once it is saved, and in Google Drive too if that is connected.
+- The first vault to turn links on becomes the only one that can make them.

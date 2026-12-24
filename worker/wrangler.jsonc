@@ -1,0 +1,10 @@
+{
+  "name": "shoot-inbox",
+  "main": "inbox.js",
+  "compatibility_date": "2026-08-01",
+  "observability": { "enabled": false },
+  "vars": { "SITE": "https://pplanning.alyxyeen.com" },
+  "durable_objects": { "bindings": [{ "name": "INVITATION", "class_name": "Invitation" }, { "name": "OWNER", "class_name": "Owner" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Invitation", "Owner"] }],
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "7301", "simple": { "limit": 200, "period": 60 } }]
+}

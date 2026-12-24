@@ -26,6 +26,15 @@
 <li><b>How long access lasts:</b> Google’s access code is kept in the browser tab and runs out after about an hour. That email address, that ID and a list of the saved files stay in the browser until you disconnect.</li>
 </ul>
 <p>Google user data is never sold, never used for advertising, and never passed to anyone else. The planner’s use of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements.</p>
+<h2>Invitation links</h2>
+<p>Someone invited to a shoot can get a private link to read the release, sign it and add photos of their ID. This is what happens to what they enter:</p>
+<ul class="pl">
+<li><b>On their phone:</b> a half-finished form is kept encrypted in the browser. It is deleted once it is sent.</li>
+<li><b>On the way:</b> their answers and ID photos are encrypted on the phone before they leave it. They wait in an online inbox hosted by Cloudflare, which can’t read them. Only the person who sent the link can open them.</li>
+<li><b>How long:</b> a link stops working after 14 days, or once it has been used. What was sent is deleted from the inbox after it is collected, or after 30 days if it never is.</li>
+<li><b>After that:</b> the person who sent the link keeps the signed release, ID photos and age record as encrypted records of the shoot, on their devices and in their own Google Drive if they connected it.</li>
+</ul>
+<p>Cloudflare sees visitors’ internet addresses when the inbox is used, and uses them to limit repeated requests.</p>
 <h2>Saving videos from X</h2>
 <p>This is optional and only works for the person who runs the planner, who signs in with the account shared by their alyxyeen.com sites. That sign-in is kept in the browser, with a cookie that tells those sites which sign-in is current.</p>
 <p>When you save a video, the post’s number goes to a small server run for these sites, which asks X about the post and keeps the answer for up to an hour. The video then comes straight from X, which can see your internet address. Nothing from your plans, records or Google Drive is sent to that server or to X.</p>
