@@ -18,6 +18,7 @@ import { formPage } from './formedit.js';
 import { libraryPage, lookPage, gearPage, roomPage } from './library.js';
 
 const app = document.getElementById('app');
+try { document.documentElement.dataset.paper = localStorage.getItem('planner-paper') === 'light' ? 'light' : 'dark'; } catch { /* Dark is the default. */ }
 function view() {
   if (vault.handed) return joinPage(vault.handed, render); // Nothing else opens while a co-star has the device.
   const [area, id, part, sub] = location.hash.replace(/^#\/?/, '').split('/');

@@ -3,7 +3,7 @@ import { uid, safeUrl, listText, plural } from './ui.js';
 import * as store from './store.js';
 import { TYPES, NUMBERS, WORDS, TONES, usesPhone, lensOf, cameraOf } from './gear.js';
 import { isPhoto, pack, unpack, usedIn } from './photos.js';
-export const FORMAT = 'shoot-planner', FORMAT_VERSION = 4; // 4 added switches and sections to the release form, and a plan's own form. 2 added cameras, lenses and light limits. 3 added the release form.
+export const FORMAT = 'shoot-planner', FORMAT_VERSION = 5; // 5 added answers a choice depends on. 4 added switches and sections to the release form, and a plan's own form. 2 added cameras, lenses and light limits. 3 added the release form.
 
 export const library = () => store.get('library') || { id: 'library', kind: 'library', gear: [], looks: [] };
 // Furniture for the room diagram. `turn` counts quarter turns; at 0 the back is toward the top wall.
@@ -118,7 +118,7 @@ export function cleanForm(f) {
     for (const k of ['bare', 'required', 'short']) if (x[k] === true) o[k] = true;
     if (['producer', 'details', 'draft'].includes(x.by)) o.by = x.by;
     if (type === 'tick') o.more = str(x.more, 100);
-    if (type === 'either') { if (deep) throw bad('its choices are nested too deeply'); o.options = arr(x.options).map(q => ({ value: str(q?.value, 80), label: str(q?.label, 500), ...(q?.text && { text: str(q.text) }), fields: arr(q?.fields).map(z => field(z, true)) })); }
+    if (type === 'either') { if (deep) throw bad('its choices are nested too deeply'); o.options = arr(x.options).map(q => ({ value: str(q?.value, 80), label: str(q?.label, 500), ...(q?.text && { text: str(q.text) }), ...(q?.needs && typeof q.needs === 'object' && { needs: Object.fromEntries(Object.entries(q.needs).slice(0, 5).filter(([k, v]) => /^[a-z]\w{0,39}$/i.test(k) && !(k in {}) && ['Yes', 'No'].includes(v))) }), fields: arr(q?.fields).map(z => field(z, true)) })); }
     return o;
   };
   const words = v => arr(v).map(x => str(x, 500)), name = (v, d) => /^[\w-]{1,40}$/.test(v || '') ? v : d;
@@ -168,6 +168,18 @@ export function importFile(text) {
     const lib = structuredClone(library()), form = { ...cleanForm(f), at: new Date().toISOString() };
     if (lib.form && JSON.stringify({ ...lib.form, at: 0 }) !== JSON.stringify({ ...form, at: 0 })) lib.formBefore = lib.form;
     store.save({ ...lib, form });
+    return 'form';
+  }
+  // Replaces one point and leaves the rest of the form, and any changes you made to it, alone.
+  if (f?.format === 'shoot-form-update') {
+    if (f.formatVersion > 1) throw new Error('That form update was made for a newer version of the planner. Update this site, then import it again.');
+    const lib = structuredClone(library()), at = new Date().toISOString();
+    if (!lib.form) throw new Error('Import your release form first, then this update.');
+    const has = (i, id) => (i.fields || []).some(x => x.id === id || (x.options || []).some(o => (o.fields || []).some(y => y.id === id)));
+    const swap = form => cleanForm({ ...form, at, parts: form.parts.map(p => ({ ...p, items: p.items.map(i => has(i, f.replaces) ? { ...f.item, id: i.id, ...(i.n && { n: i.n }), ...(i.off && { off: true }), ...(i.seen && { seen: i.seen }) } : i) })) });
+    const next = swap(lib.form), plans = [...store.all('shoot'), ...store.all('template')].filter(d => d.form).map(d => [d, swap(d.form)]);
+    store.save({ ...lib, form: next, formBefore: lib.form });
+    for (const [d, form] of plans) { d.form = form; store.save(d); }
     return 'form';
   }
   if (f?.format !== FORMAT) throw new Error('That file is not a planner file.');

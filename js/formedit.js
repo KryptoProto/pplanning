@@ -3,14 +3,14 @@ import { h, field, ask, pick, toast, plural, uid } from './ui.js';
 import * as store from './store.js';
 import { vault } from './records.js';
 import { library } from './model.js';
-import { formBody } from './form.js';
+import { formBody, paperButton } from './form.js';
 import { frame, remover } from './edit.js';
 import { sortable } from './sortable.js';
 import { always, partOn, itemOn, inUse, numberOf, order, mentions, stale } from './formparts.js';
 
 const toggle = (label, on, set) => h('label', { class: 'done' }, h('input', { type: 'checkbox', checked: on, onchange: e => set(e.target.checked) }), label);
 const fixed = () => h('small', { class: 'sub fixed' }, 'Always on');
-const reader = form => { const box = h('div'); return h('details', { class: 'fold', ontoggle: e => { if (e.target.open) { const f = inUse(form); box.replaceChildren(h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. '))), formBody(f, {}, 'read'), h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text)))); } } }, h('summary', null, 'Read it as your co-star will'), box); };
+const reader = form => { const box = h('div'); return h('details', { class: 'fold', ontoggle: e => { if (e.target.open) { const f = inUse(form); box.replaceChildren(paperButton(), h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. '))), formBody(f, {}, 'read'), h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text)))); } } }, h('summary', null, 'Read it as your co-star will'), box); };
 const lawyer = () => h('p', { class: 'draftnote' }, 'The planner doesn’t write or check legal wording. Have a lawyer review the form after you change it. Releases that are already signed never change.');
 
 export function formPage(who, partId, render) {

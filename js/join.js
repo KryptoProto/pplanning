@@ -6,7 +6,7 @@ import { h, field, longDate, listText, toast, saveFile, pickFile } from './ui.js
 import { vault, formFor, adultOn, idValidOn, filmDate, shootOf, now, log, applyAnswers } from './records.js';
 import { validEmail } from './footage.js';
 import { performerSigns, releasePdf, pdfName } from './release.js';
-import { formBody, unanswered, signPad, idPhoto } from './form.js';
+import { formBody, unanswered, signPad, idPhoto, paperButton } from './form.js';
 
 const at = new Map();
 // The photo is redrawn first, so its location is gone, then encrypted before it is kept.
@@ -69,7 +69,7 @@ export function joinPage(id, render) {
   ], () => { const left = (doc?.shots || []).map((x, i) => !r.shots[x.id] && i + 1).filter(Boolean); if (!stop(left.length ? [`Choose an answer for shot ${listText(left.map(String))}.`] : [])) go(3); });
 
   if (step === 3) return page(form.title, 'Read every point. Ask the producer about anything that isn’t clear before you sign.', [
-    h('div', { class: 'sheet' }, formBody(form, a, 'costar'))],
+    paperButton(), h('div', { class: 'sheet' }, formBody(form, a, 'costar'))],
   () => { const u = unanswered(form, a); if (!stop(u.length ? [`Still to answer: ${u.join('; ')}.`] : [])) go(4); });
 
   if (step === 4) {
@@ -91,15 +91,15 @@ export function joinPage(id, render) {
     });
   }
   if (step === 5) {
-    let image = null, initials = r.signed?.initials || '';
+    let sig = null, initials = r.signed?.initials || '';
     return page('Sign', form.sign.text, [
-      h('details', { class: 'fold' }, h('summary', null, 'Read the release again'), h('div', { class: 'sheet' }, formBody(form, a, 'read'))),
-      field(form.sign.initials[0], initials, v => { initials = v; }, { class: 'short' }), signPad(form.sign.performer, v => { image = v; }),
+      h('details', { class: 'fold' }, h('summary', null, 'Read the release again'), paperButton(), h('div', { class: 'sheet' }, formBody(form, a, 'read'))),
+      field(form.sign.initials[0], initials, v => { initials = v; }, { class: 'short' }), signPad(form.sign.performer, v => { sig = v; }, a.performer),
       h('p', { class: 'sub' }, 'The date and time are added when you sign.')],
     async () => {
-      const e = []; if (!a.date) e.push('The producer hasn’t set the filming date yet, so this can’t be signed.'); if (!initials.trim()) e.push('Add your initials.'); if (!image) e.push('Draw your signature.');
+      const e = []; if (!a.date) e.push('The producer hasn’t set the filming date yet, so this can’t be signed.'); if (!initials.trim()) e.push('Add your initials.'); if (!sig) e.push('Add your signature, and tick the box if there is one.');
       if (stop(e)) return;
-      await performerSigns(r, { image, initials: initials.trim() }); r.sentAt = r.signed.at;
+      await performerSigns(r, { ...sig, initials: initials.trim() }); r.sentAt = r.signed.at;
       log(r, 'Details, ID and signed release received'); applyAnswers(r);
       try { await locker.sweep(); } catch (x) { return toast(x.message); }
       go(6);

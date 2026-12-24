@@ -197,6 +197,8 @@ if (globalThis.document) {
   addEventListener('pageshow', e => { if (e.persisted) lock(true); });
 }
 
+// Works while locked, because each locked item says which shoot it belongs to.
+export const holds = shoot => [...items.values()].some(i => i.shoot === shoot);
 export const addPhoto = (jpeg, shoot) => add('p', new Uint8Array(jpeg), shoot, 'ids');
 export async function photo(id) {
   if (urls.has(id)) return urls.get(id);

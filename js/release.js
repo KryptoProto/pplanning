@@ -18,6 +18,7 @@ export async function producerSigns(r, sig) {
 }
 export const content = r => r.locked ? JSON.parse(r.locked.content) : { version: r.version, form: formFor(r), answers: r.answers, signed: r.signed, countersigned: r.countersigned };
 
+export const howSigned = x => x.method === 'typed' ? `Signed by typing their name: ${x.typed}` : x.method === 'attached' ? 'Signed with an attached picture, which the signer confirmed is their own signature' : 'Signed by hand on the screen';
 const zone = t => t ? `${when(t)} ${new Date(t).toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').at(-1)}` : '';
 async function put(pdf, f, a, indent, no = '') {
   const v = a[f.id], line = async (label, value) => {
@@ -36,7 +37,7 @@ async function signature(pdf, label, x) {
   await pdf.text(label, { bold: true, keep: 110, after: 2 });
   if (!x) return pdf.text('Not signed.');
   await pdf.picture(x.image, 210, 70); pdf.rule();
-  await pdf.text(`Signed ${zone(x.at)}.${x.initials ? ` Initials: ${x.initials}` : ''}`, { after: 16 });
+  await pdf.text(`Signed ${zone(x.at)}.${x.initials ? ` Initials: ${x.initials}.` : ''}${x.method ? ` ${howSigned(x)}.` : ''}`, { after: 16 });
 }
 async function agePages(pdf, r, f, photos) {
   pdf.page();
