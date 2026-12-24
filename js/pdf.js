@@ -25,7 +25,8 @@ function wrap(text, max, measure) {
   }
   return out;
 }
-const jpeg = async c => new Uint8Array(await (await new Promise(ok => c.toBlob(ok, 'image/jpeg', .92))).arrayBuffer());
+// toDataURL runs at once. toBlob waits for the browser to be idle, which adds up over a page of lines.
+const jpeg = async c => Uint8Array.from(atob(c.toDataURL('image/jpeg', .92).split(',')[1]), x => x.charCodeAt(0));
 
 export class Pdf {
   constructor(o) { this.o = o; this.pages = []; this.images = []; this.page(); }

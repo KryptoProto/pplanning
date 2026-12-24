@@ -1,8 +1,9 @@
 // Draws the release from a form file, either to fill in or to read.
-import { h, s, field } from './ui.js';
+import { h, s, field, choice, pickFile, toast } from './ui.js';
+import { draw } from './photos.js';
 import { shortDate, when, formFor } from './records.js';
 import { photo } from './locker.js';
-import { content, ageValues } from './release.js';
+import { content, ageValues, howSigned } from './release.js';
 
 const walk = function* (fields) { for (const f of fields || []) { yield f; for (const o of f.options || []) yield* walk(o.fields); } };
 export const allFields = form => form.parts.flatMap(p => p.items.flatMap(i => [...walk(i.fields)]));
@@ -10,12 +11,16 @@ const shown = (form, f, a) => { for (const g of allFields(form)) for (const o of
 export function unanswered(form, a) {
   const out = allFields(form).filter(f => f.required && shown(form, f, a) && !String(a[f.id] ?? '').trim()).map(f => f.label.replace(/:$/, ''));
   if (a.where === 'only' && !allFields(form).some(f => f.type === 'tick' && a[f.id])) out.push('At least one platform');
+  // A choice can depend on a yes or no elsewhere in the form, such as posting the footage too.
+  for (const f of allFields(form)) for (const o of f.options || []) if (a[f.id] === o.value) for (const [k, v] of Object.entries(o.needs || {})) { const x = allFields(form).find(q => q.id === k); if (x && a[k] && a[k] !== v) out.push(`“${o.label}” needs ${v} to “${x.label.replace(/:$/, '')}”`); }
   return out;
 }
+// An answer in words, for showing what someone changed.
+export const answerText = (f, v) => f?.options?.find(o => o.value === v)?.label || v || '';
 function radio(f, a, value, body, changed) {
   return h('label', { class: 'done' }, h('input', { type: 'radio', name: f.id, value, checked: a[f.id] === value, onchange: () => { a[f.id] = value; changed(f.id); } }), body);
 }
-function input(f, a, changed) {
+export function input(f, a, changed) {
   const set = v => { a[f.id] = v; changed(f.id); };
   if (f.type === 'yesno') return h('fieldset', { class: 'yesno' }, h('legend', null, f.label), h('div', null, ['Yes', 'No'].map(v => radio(f, a, v, v, changed))));
   if (f.type === 'tick') {
@@ -41,34 +46,84 @@ export function formBody(form, a, mode, changed = () => {}) {
     h('div', null, i.text && h('p', null, i.text), (i.fields || []).map(f => read(f) ? answer(f, a) : input(f, a, changed)))))));
 }
 
-// A finger or mouse signature, kept as a small picture.
-export function signPad(label, done) {
-  const c = h('canvas', { width: 900, height: 300, role: 'img', 'aria-label': `${label}. Draw here with a finger or mouse.` }), g = c.getContext('2d');
+// The release opens dark. Saved copies are always light, like paper.
+export function paperButton() {
+  const light = () => document.documentElement.dataset.paper === 'light', say = () => light() ? 'Dark view' : 'Light view';
+  return h('div', { class: 'row papers' }, h('button', { type: 'button', class: 'quiet', 'data-paper-button': true, onclick: () => {
+    document.documentElement.dataset.paper = light() ? 'dark' : 'light';
+    try { localStorage.setItem('planner-paper', document.documentElement.dataset.paper); } catch { /* It lasts until the page closes. */ }
+    for (const b of document.querySelectorAll('[data-paper-button]')) b.textContent = say();
+  } }, say()));
+}
+
+const canvas = () => { const c = h('canvas', { width: 900, height: 300 }), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 900, 300); return [c, g]; };
+const same = (a, b) => [a, b].map(x => x.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()).reduce((x, y) => x === y);
+const MEANT = 'This is my own signature, and I mean to sign this document with it.';
+function drawn(label, done) {
+  const [c, g] = canvas();
+  c.setAttribute('role', 'img'); c.setAttribute('aria-label', `${label}. Draw here with a finger.`);
   let last, length = 0;
   const reset = () => { g.fillStyle = '#fff'; g.fillRect(0, 0, 900, 300); length = 0; done(null); };
   const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * 900 / r.width, (e.clientY - r.top) * 300 / r.height]; };
-  reset(); g.lineWidth = 7; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#14161d';
+  g.lineWidth = 7; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#14161d';
   c.addEventListener('pointerdown', e => { if (!e.isPrimary) return; e.preventDefault(); c.setPointerCapture(e.pointerId); last = at(e); });
   c.addEventListener('pointermove', e => {
     if (!last || !e.isPrimary) return;
     const p = at(e); g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke();
     length += Math.hypot(p[0] - last[0], p[1] - last[1]); last = p;
   });
-  for (const n of ['pointerup', 'pointercancel']) c.addEventListener(n, () => { last = null; done(length > 120 ? c.toDataURL('image/png') : null); });
-  return h('div', { class: 'pad' }, h('div', { class: 'bar' }, h('b', null, label), h('button', { type: 'button', class: 'quiet', onclick: reset }, 'Clear')), c);
+  for (const n of ['pointerup', 'pointercancel']) c.addEventListener(n, () => { last = null; done(length > 120 ? { image: c.toDataURL('image/png'), method: 'drawn' } : null); });
+  return [h('p', { class: 'sub' }, 'Sign with your finger.'), c, h('button', { type: 'button', class: 'quiet', onclick: reset }, 'Clear')];
 }
-const signature = (label, x) => h('div', { class: 'signed' }, h('span', null, label), x ? h('img', { src: x.image, alt: 'Signature' }) : h('p', { class: 'blank' }, 'Not signed yet'), x && h('small', null, `${when(x.at)}. Initials ${x.initials}`));
+const meant = set => h('label', { class: 'done' }, h('input', { type: 'checkbox', onchange: e => set(e.target.checked) }), MEANT);
+function typed(name, done) {
+  let text = '', sure = false;
+  const [c, g] = canvas(), wrong = h('p', { class: 'sub', role: 'status' });
+  c.className = 'sigimg'; c.setAttribute('aria-hidden', 'true');
+  const show = () => {
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 900, 300); g.fillStyle = '#14161d'; g.textBaseline = 'middle'; g.textAlign = 'center';
+    let size = 120; do { g.font = `italic ${size}px "Snell Roundhand", "Segoe Script", "Brush Script MT", cursive`; size -= 6; } while (g.measureText(text).width > 840 && size > 20);
+    g.fillText(text, 450, 150);
+    const ok = text.trim() && (!name || same(text, name));
+    wrong.textContent = text.trim() && !ok ? `Type it exactly as in the release: ${name}` : '';
+    done(ok && sure ? { image: c.toDataURL('image/png'), method: 'typed', typed: text.trim() } : null);
+  };
+  return [field('Type your full legal name', '', v => { text = v; show(); }), wrong, c, meant(v => { sure = v; show(); })];
+}
+function attached(done) {
+  let image = null, sure = false;
+  const box = h('div'), tell = () => done(image && sure ? { image, method: 'attached' } : null);
+  const pickIt = h('button', { type: 'button', class: 'quiet', onclick: async () => {
+    const f = await pickFile('image/*');
+    if (!f) return;
+    try {
+      const p = await draw(f), w = p.naturalWidth || p.width, t = p.naturalHeight || p.height, k = Math.min(900 / w, 300 / t), [c, g] = canvas();
+      g.drawImage(p, (900 - w * k) / 2, (300 - t * k) / 2, w * k, t * k); p.close?.();
+      image = c.toDataURL('image/jpeg', .85); pickIt.textContent = 'Choose another picture';
+      box.replaceChildren(h('img', { class: 'sigimg', src: image, alt: 'Your attached signature' })); tell();
+    } catch (e) { toast(e.message); }
+  } }, 'Choose a picture');
+  return [h('p', { class: 'sub' }, 'Choose a clear picture of your signature on a plain background.'), box, pickIt, meant(v => { sure = v; tell(); })];
+}
+// A touchscreen signs by finger. Without one, the signer types their name. Either way they can attach a signature instead.
+export function signPad(label, done, name = '') {
+  const first = navigator.maxTouchPoints > 0 || matchMedia('(any-pointer:coarse)').matches ? 'Draw' : 'Type', box = h('div', { class: 'pad' });
+  const show = way => { done(null); box.replaceChildren(...(way === 'Draw' ? drawn(label, done) : way === 'Type' ? typed(name, done) : attached(done))); };
+  show(first);
+  return h('div', { class: 'pad' }, choice(label, [first, 'Attach'], first, show), box);
+}
+const signature = (label, x) => h('div', { class: 'signed' }, h('span', null, label), x ? h('img', { src: x.image, alt: 'Signature' }) : h('p', { class: 'blank' }, 'Not signed yet'), x && h('small', null, `${when(x.at)}. Initials ${x.initials}.${x.method ? ` ${howSigned(x)}.` : ''}`));
 export function releaseView(r) {
   const c = content(r), f = c.form;
-  return h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. ')), f.shoot && h('p', null, h('b', null, `Shoot: ${f.shoot}`))), formBody(f, c.answers, 'read'),
-    h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text), h('div', { class: 'signs' }, signature(f.sign.performer, c.signed), signature(f.sign.producer, c.countersigned))));
+  return h('div', null, paperButton(), h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. ')), f.shoot && h('p', null, h('b', null, `Shoot: ${f.shoot}`))), formBody(f, c.answers, 'read'),
+    h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text), h('div', { class: 'signs' }, signature(f.sign.performer, c.signed), signature(f.sign.producer, c.countersigned)))));
 }
 export function ageView(r) {
   const f = formFor(r).age, v = ageValues(r);
-  return h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. ')), h('p', null, f.text)),
+  return h('div', null, paperButton(), h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. ')), h('p', null, f.text)),
     h('section', { class: 'paper' }, h('dl', { class: 'rows' }, f.rows.map(([k, l, hint]) => h('div', null, h('dt', null, l, hint && h('small', null, hint)), h('dd', null, v[k] || 'Not filled in yet')))),
       h('ul', { class: 'att' }, h('li', null, h('b', null, r.front ? 'Attached: ' : 'Missing: '), f.attached[0]), h('li', null, h('b', null, r.copyAt ? `Kept at ${r.copyAt}: ` : 'Not noted yet: '), f.attached[1])),
-      signature(f.signed, r.checked && { ...r.checked, initials: r.checked.by })));
+      signature(f.signed, r.checked && { ...r.checked, initials: r.checked.by }))));
 }
 // The real photo opens from the vault. Sample records show a drawn card.
 export function idPhoto(r, side) {

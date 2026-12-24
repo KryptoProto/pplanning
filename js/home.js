@@ -24,7 +24,7 @@ async function blank(kind) {
 async function bring(render) {
   const f = await pickFile();
   if (!f) return;
-  try { const text = await f.text(), p = importFile(text), bad = p === 'form' ? 0 : await importPhotos(text); await store.flush(); render(); if (p === 'form') { location.hash = '#/records'; return toast('Release form added'); } if (bad) return toast(`${plural(bad, 'photo')} in that file could not be read.`); toast(p.length ? `Imported ${plural(p.length, 'plan')}` : 'You already have everything in that file.'); }
+  try { const text = await f.text(), p = importFile(text), bad = p === 'form' ? 0 : await importPhotos(text); await store.flush(); render(); if (p === 'form') { location.hash = '#/records'; return toast(/"shoot-form-update"/.test(text) ? 'Release form updated' : 'Release form added'); } if (bad) return toast(`${plural(bad, 'photo')} in that file could not be read.`); toast(p.length ? `Imported ${plural(p.length, 'plan')}` : 'You already have everything in that file.'); }
   catch (e) { await ask({ title: 'Nothing was imported', text: `${e.message} You chose ${f.name}.`, action: 'Close' }); }
 }
 export function planMenu(doc, render) {
