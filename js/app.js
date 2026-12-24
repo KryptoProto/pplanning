@@ -34,7 +34,7 @@ function view() {
   return plan(doc, render);
 }
 function render() {
-  app.replaceChildren(...view());
+  app.replaceChildren(...view().filter(Boolean));
   document.title = (app.querySelector('h1')?.textContent || 'Shoots') + ' | Shoot planner';
   const m = location.hash.match(/\/at\/([^/]+)$/);
   if (m) jump(m[1], 'instant');
