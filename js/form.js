@@ -45,7 +45,7 @@ export function signPad(label, done) {
   let last, length = 0;
   const reset = () => { g.fillStyle = '#fff'; g.fillRect(0, 0, 900, 300); length = 0; done(null); };
   const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * 900 / r.width, (e.clientY - r.top) * 300 / r.height]; };
-  reset(); g.lineWidth = 7; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#1c1420';
+  reset(); g.lineWidth = 7; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#14161d';
   c.addEventListener('pointerdown', e => { if (!e.isPrimary) return; e.preventDefault(); c.setPointerCapture(e.pointerId); last = at(e); });
   c.addEventListener('pointermove', e => {
     if (!last || !e.isPrimary) return;
@@ -73,6 +73,6 @@ export function sampleId(r, side = 'front') {
   const t = (x, y, v, o) => s('text', { x, y, ...o }, v);
   return s('svg', { viewBox: '0 0 320 200', class: 'idcard', role: 'img', 'aria-label': `Sample ID, ${side}` }, s('rect', { width: 320, height: 200, rx: 14, fill: '#dfe7f2' }), s('rect', { width: 320, height: 40, rx: 14, fill: '#5b7aa8' }), t(16, 27, 'SAMPLE, NOT A REAL ID', { fill: '#fff', 'font-weight': 800, 'font-size': 17 }),
     side === 'front' ? [s('rect', { x: 16, y: 56, width: 92, height: 116, rx: 6, fill: '#b9c6da' }), s('circle', { cx: 62, cy: 98, r: 20, fill: '#7f93b3' }), s('path', { d: 'M28 172a34 38 0 0 1 68 0Z', fill: '#7f93b3' }),
-      [['Name', r.legal || 'Sample Person'], ['Born', shortDate(r.dob)], ['Number', r.idNumber || 'SAMPLE'], ['Expires', shortDate(r.idExpiry)]].map(([a, b], i) => [t(124, 68 + i * 29, a, { fill: '#4a5a75', 'font-size': 11 }), t(124, 82 + i * 29, b, { fill: '#1c1420', 'font-size': 14, 'font-weight': 700 })])]
-      : [0, 1, 2, 3, 4, 5, 6, 7].map(i => s('rect', { x: 20 + i * 35, y: 66, width: 9 + i * 3 % 16, height: 90, fill: '#1c1420' })));
+      [['Name', r.legal || 'Sample Person'], ['Born', shortDate(r.dob)], ['Number', r.idNumber || 'SAMPLE'], ['Expires', shortDate(r.idExpiry)]].map(([a, b], i) => [t(124, 68 + i * 29, a, { fill: '#4a5a75', 'font-size': 11 }), t(124, 82 + i * 29, b, { fill: '#14161d', 'font-size': 14, 'font-weight': 700 })])]
+      : [0, 1, 2, 3, 4, 5, 6, 7].map(i => s('rect', { x: 20 + i * 35, y: 66, width: 9 + i * 3 % 16, height: 90, fill: '#14161d' })));
 }

@@ -60,11 +60,11 @@ function parts(shot, sel) {
     o.push(s('path', { d: `M${f1(l.x + 4.4 * u)} ${f1(l.y + 4.4 * v)}L${f1(X)} ${f1(Y)}`, stroke: l.color, 'stroke-width': 1.5 }),
       s('path', { d: `M${f1(X + 2.6 * u)} ${f1(Y + 2.6 * v)}L${f1(X - 1.9 * v)} ${f1(Y + 1.9 * u)}L${f1(X + 1.9 * v)} ${f1(Y - 1.9 * u)}Z`, fill: l.color }),
       s('circle', { cx: l.x, cy: l.y, r: 4.3, fill: l.color, class: 'lamp' + (sel === l.gear ? ' sel' : '') }),
-      s('text', { x: l.x, y: l.y + 1.75, 'text-anchor': 'middle', class: 'mark', fill: isDark(l.color) ? '#fff' : '#1c1420' }, gearOf(l)?.mark || '?'));
+      s('text', { x: l.x, y: l.y + 1.75, 'text-anchor': 'middle', class: 'mark', fill: isDark(l.color) ? '#fff' : '#14161d' }, gearOf(l)?.mark || '?'));
   }
   cams.forEach(([id, p], i) => {
     o.push(s('rect', { x: p.x - 2.6, y: p.y - 4, width: 5.2, height: 8, rx: 1.1, class: 'phone' + (sel === id ? ' sel' : ''), transform: `rotate(${deg(p.ty - p.y, p.tx - p.x).toFixed(0)} ${p.x} ${p.y})` }));
-    if (cams.length > 1) o.push(s('text', { x: p.x, y: p.y + 1.6, 'text-anchor': 'middle', class: 'mark', fill: '#1c1420' }, i + 1));
+    if (cams.length > 1) o.push(s('text', { x: p.x, y: p.y + 1.6, 'text-anchor': 'middle', class: 'mark', fill: '#14161d' }, i + 1));
   });
   const grown = shot.props.find(q => q.id === sel);
   if (grown) o.push(s('rect', { x: grown.x + grown.w - 2.2, y: grown.y + grown.h - 2.2, width: 4.4, height: 4.4, rx: 1, class: 'corner' }));

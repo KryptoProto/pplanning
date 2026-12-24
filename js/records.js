@@ -56,7 +56,7 @@ export function invite(doc, o) {
 
 // Made-up people for trying the screens.
 export function seed(doc) {
-  const line = p => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100"><path d="${p}" fill="none" stroke="#1c1420" stroke-width="3" stroke-linecap="round"/></svg>`);
+  const line = p => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100"><path d="${p}" fill="none" stroke="#14161d" stroke-width="3" stroke-linecap="round"/></svg>`);
   const a = line('M20 70C50 10 70 10 60 60S90 80 110 40 130 80 160 55 200 30 270 60'), b = line('M25 40C60 90 80 10 100 55S150 90 170 35 220 70 275 45');
   const base = { producer: 'Alex Sample', place: 'Sampletown, CA', pay: 'Sample terms: even split, paid monthly.', takedown: 'Sample terms: taken down within 7 days of asking.' };
   const done = { where: 'only', of: true, ofMore: '@sample', face: 'Yes', tattoos: 'Yes', own: 'Yes', ownAccounts: '@sample', limits: 'Sample limit.', tag: '@sample' };

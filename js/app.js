@@ -35,6 +35,7 @@ function view() {
 }
 function render() {
   app.replaceChildren(...view().filter(Boolean));
+  const here = app.querySelector('nav [aria-current]'); if (here) here.parentNode.scrollLeft = here.offsetLeft - 60;
   document.title = (app.querySelector('h1')?.textContent || 'Shoots') + ' | Shoot planner';
   const m = location.hash.match(/\/at\/([^/]+)$/);
   if (m) jump(m[1], 'instant');
