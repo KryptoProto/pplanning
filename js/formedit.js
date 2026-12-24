@@ -45,7 +45,7 @@ export function formPage(who, partId, render) {
 
 // Every answer label on a point, with its choices, can be reworded.
 function labels(f, save) {
-  const list = f.options ? f.options.flatMap(o => [field('Choice', o.label, v => { o.label = v; save(); }), o.text != null && field('What it means', o.text, v => { o.text = v; save(); }, { rows: 3 }), o.fields.length > 0 && h('div', { class: 'sub-fields' }, o.fields.map(x => labels(x, save))),
+  const list = f.options ? f.options.flatMap(o => [field('Choice', o.label, v => { o.label = v; save(); }), o.text != null && field('What it means', o.text, v => { o.text = v; save(); }, { rows: 3, hint: /\{point:\w+\}/.test(o.text) ? 'The part in { } turns into the right point number by itself.' : null }), o.fields.length > 0 && h('div', { class: 'sub-fields' }, o.fields.map(x => labels(x, save))),
     o.fields.some(x => x.type === 'tick') && h('button', { type: 'button', class: 'quiet', onclick: async () => { const label = await ask({ title: 'Add a tick box', field: 'Its name', action: 'Add' }); if (!label) return; o.fields.push({ type: 'tick', id: 'x' + uid().slice(0, 10), label, more: '', own: true }); save(true); } }, 'Add a tick box')])
     : f.bare ? [] : [field(f.type === 'tick' ? 'Tick box' : f.type === 'yesno' ? 'Yes or no question' : 'Answer label', f.label, v => { f.label = v; save(); })];
   return list;

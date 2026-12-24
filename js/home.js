@@ -1,4 +1,4 @@
-import { h, longDate, today, plural, listText, ask, menu, toast, pickFile, saveFile } from './ui.js';
+import { h, OTHER, longDate, today, plural, listText, ask, menu, toast, pickFile, saveFile } from './ui.js';
 import { vault } from './records.js';
 import * as locker from './locker.js';
 import * as drive from './drive.js';
@@ -45,7 +45,7 @@ export function planMenu(doc, render) {
         `This deletes the ${shoot ? 'plan' : 'template'}${linked ? ' from this device and your other devices, and moves its plan file to the trash in Google Drive' : ' from this device'}. Its reference pictures and recordings go too, unless another plan uses them. You can’t undo this here.`,
         shoot && linked && 'Its folder in Google Drive stays, with any footage in it. If you don’t need it, delete the folder in Google Drive.',
       ] });
-      if (yes === 'other') return file();
+      if (yes === OTHER) return file();
       if (yes) { await store.remove(doc.id); again(); toast('Deleted'); }
     }, true],
   ]);
@@ -105,6 +105,7 @@ export function home(render) {
       drive.ready && h('section', { id: 'drive' }, driveBox()),
       h('section', null, h('h2', null, 'Backup'), h('p', { class: 'sub' }, `One file with every plan, template, photo, light and look. ${store.get('last-backup') ? `Last made ${longDate(store.get('last-backup').at)}.` : 'You haven’t made one on this device yet.'} Keep a copy outside Google, such as on your computer. To restore it, use Import file. Screen recordings${vault.form ? ', records and footage' : ''} are not in this file.`),
         h('button', { class: 'quiet', onclick: () => backUp(render) }, 'Back up all plans')),
-      old.length > 0 && h('details', { class: 'fold' }, h('summary', null, `Archive (${old.length})`), h('ul', { class: 'plans' }, old.map(row)))),
+      old.length > 0 && h('details', { class: 'fold' }, h('summary', null, `Archive (${old.length})`), h('ul', { class: 'plans' }, old.map(row))),
+      h('footer', { class: 'about' }, h('p', null, 'Shoot planner keeps schedules, shot lists, lighting diagrams, references and release records for film and photo shoots. It saves on your device and, if you connect it, in your own Google Drive.'), h('p', null, h('a', { href: 'privacy.html' }, 'Privacy')))),
   ];
 }

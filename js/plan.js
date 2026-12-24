@@ -100,7 +100,7 @@ export function plan(doc, render) {
     h('nav', { 'aria-label': 'Jump to' }, h('div', null, firstCheck.slice(0, 1).map(x => chip(x.id, 'Before')),
       doc.shots.map((x, i) => chip(x.id, i + 1, { class: 'chip' + (x.done ? ' ok' : blocks(x).length ? ' blocked' : ''), 'aria-label': `Shot ${i + 1}${blocks(x).length ? ', blocked' : ''}` })),
       late.map(x => chip(x.id, x.title)), lib.looks.length > 0 && chip('lights', 'Lights'))),
-    shoot && clearBox(doc),
+    shoot && clearBox(doc, render),
     h('main', null,
       h('div', { class: 'band two' }, firstCheck.map(section), firstNotes.map(section),
         h('a', { class: 'quiet add', href: base + 'sections' }, 'Add or reorder lists')),

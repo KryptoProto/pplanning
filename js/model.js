@@ -3,7 +3,7 @@ import { uid, safeUrl, listText, plural } from './ui.js';
 import * as store from './store.js';
 import { TYPES, NUMBERS, WORDS, TONES, usesPhone, lensOf, cameraOf } from './gear.js';
 import { isPhoto, pack, unpack, usedIn } from './photos.js';
-export const FORMAT = 'shoot-planner', FORMAT_VERSION = 5; // 5 added answers a choice depends on. 4 added switches and sections to the release form, and a plan's own form. 2 added cameras, lenses and light limits. 3 added the release form.
+export const FORMAT = 'shoot-planner', FORMAT_VERSION = 6; // 6 added point numbers that fill in by themselves. 5 added answers a choice depends on. 4 added switches and sections to the release form, and a plan's own form. 2 added cameras, lenses and light limits. 3 added the release form.
 
 export const library = () => store.get('library') || { id: 'library', kind: 'library', gear: [], looks: [] };
 // Furniture for the room diagram. `turn` counts quarter turns; at 0 the back is toward the top wall.
@@ -172,7 +172,7 @@ export function importFile(text) {
   }
   // Replaces one point and leaves the rest of the form, and any changes you made to it, alone.
   if (f?.format === 'shoot-form-update') {
-    if (f.formatVersion > 1) throw new Error('That form update was made for a newer version of the planner. Update this site, then import it again.');
+    if (f.formatVersion > 2) throw new Error('That form update was made for a newer version of the planner. Update this site, then import it again.');
     const lib = structuredClone(library()), at = new Date().toISOString();
     if (!lib.form) throw new Error('Import your release form first, then this update.');
     const has = (i, id) => (i.fields || []).some(x => x.id === id || (x.options || []).some(o => (o.fields || []).some(y => y.id === id)));
