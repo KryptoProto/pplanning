@@ -17,6 +17,7 @@ import { dragging } from './sortable.js';
 import { cleanForm } from './model.js';
 import { formPage } from './formedit.js';
 import * as links from './links.js';
+import * as update from './update.js';
 import { own, owned } from './keeper.js';
 import { privatePage } from './private.js';
 import { libraryPage, lookPage, gearPage, roomPage } from './library.js';
@@ -91,13 +92,4 @@ drive.start(arrived, () => { document.getElementById('drive')?.replaceChildren(.
 store.otherTab(render);
 links.start(() => { if (location.hash.startsWith('#/records/link/') || location.hash.startsWith('#/plan/')) render(); else arrived(); });
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  const policy = globalThis.trustedTypes?.createPolicy('planner-sw', { createScriptURL: u => { if (u !== 'sw.js') throw new TypeError(u); return u; } });
-  let asked = false;
-  const offer = w => toast('A new version is ready.', 'Update', () => { asked = true; store.flush().then(() => w.postMessage('update')); });
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) location.reload(); });
-  navigator.serviceWorker.register(policy ? policy.createScriptURL('sw.js') : 'sw.js').then(r => {
-    if (r.waiting && navigator.serviceWorker.controller) offer(r.waiting);
-    r.addEventListener('updatefound', () => r.installing?.addEventListener('statechange', e => { if (e.target.state === 'installed' && navigator.serviceWorker.controller) offer(e.target); }));
-  }).catch(() => {});
-}
+update.start();
