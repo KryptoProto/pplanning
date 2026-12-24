@@ -126,10 +126,10 @@ export function ageView(r) {
       signature(f.signed, r.checked && { ...r.checked, initials: r.checked.by }))));
 }
 // The real photo opens from the vault. Sample records show a drawn card.
-export function idPhoto(r, side) {
+export function idPhoto(r, side, open = photo) {
   if (typeof r[side] !== 'string') return r[side] ? sampleId(r, side) : h('p', { class: 'blank' }, `No photo of the ${side}`);
   const box = h('div', { class: 'idphoto' });
-  photo(r[side]).then(u => box.replaceChildren(u ? h('img', { src: u, alt: `Photo ID, ${side}` }) : h('p', { class: 'blank' }, 'This photo isn’t on this device yet.')), () => box.replaceChildren(h('p', { class: 'blank' }, 'This photo could not be opened.')));
+  open(r[side]).then(u => box.replaceChildren(u ? h('img', { src: u, alt: `Photo ID, ${side}` }) : h('p', { class: 'blank' }, 'This photo isn’t on this device yet.')), () => box.replaceChildren(h('p', { class: 'blank' }, 'This photo could not be opened.')));
   return box;
 }
 export function sampleId(r, side = 'front') {

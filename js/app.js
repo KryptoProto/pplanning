@@ -9,13 +9,14 @@ import { dropNext, wordsShowing, dropWords } from './lockscreen.js';
 import { plan, jump } from './plan.js';
 import { shotPage } from './shot.js';
 import * as edit from './edit.js';
-import { recordsPage, recordPage, invitePage } from './vault.js';
+import { recordsPage, recordPage, invitePage, editPage, handOver } from './vault.js';
 import { footagePage, watchPage } from './footage.js';
 import { joinPage } from './join.js';
 import { vault } from './records.js';
 import { dragging } from './sortable.js';
 import { cleanForm } from './model.js';
 import { formPage } from './formedit.js';
+import * as links from './links.js';
 import { libraryPage, lookPage, gearPage, roomPage } from './library.js';
 
 const app = document.getElementById('app');
@@ -29,7 +30,7 @@ function view() {
   if (vault.form && area === 'join') return vault.open ? joinPage(id, render) : recordsPage(render);
   if (vault.form && area === 'footage') return footagePage(id, render) || recordsPage(render);
   if (vault.form && area === 'watch') return watchPage(id, part, render) || recordsPage(render);
-  if (vault.form && area === 'records') return (id === 'r' && recordPage(part, render)) || (id === 'invite' && invitePage(part, render)) || recordsPage(render);
+  if (vault.form && area === 'records') return (id === 'r' && recordPage(part, render)) || (id === 'invite' && invitePage(part, render)) || (id === 'edit' && editPage(part, render)) || (id === 'link' && links.linkPage(part, render, handOver)) || recordsPage(render);
   const doc = area === 'plan' && store.get(id);
   if (!doc) return home(render);
   if (part === 'details') return edit.details(doc);
@@ -65,12 +66,13 @@ function render() {
   const m = location.hash.match(/\/at\/([^/]+)$/);
   if (m) jump(m[1], 'instant');
 }
-addEventListener('hashchange', () => { if (location.hash !== '#/records') dropNext(); remember(); scrollTo({ top: 0, behavior: 'instant' }); render(); putBack(); if (!inUse()) locker.refresh().then(y => y && render()).catch(e => toast(e.message)); });
+addEventListener('hashchange', () => { if (/^#\/i\//.test(location.hash)) return location.reload(); if (location.hash !== '#/records') dropNext(); remember(); scrollTo({ top: 0, behavior: 'instant' }); render(); putBack(); if (!inUse()) locker.refresh().then(y => y && render()).catch(e => toast(e.message)); });
 // A page someone may be typing or signing on is left alone when something arrives from Drive.
 const inUse = () => vault.handed || wordsShowing() || /^#\/(join|records\/)/.test(location.hash);
 const arrived = async () => { if (inUse()) return; if (dragging()) return setTimeout(arrived, 400); try { await locker.refresh(); } catch (e) { toast(e.message); } if (!inUse() && !(location.hash === '#/records' && (document.querySelector('.task :focus') || [...document.querySelectorAll('.task input')].some(i => i.value)))) render(); };
 locker.listen(() => { dropWords(); for (const d of document.querySelectorAll('dialog[open]')) d.dispatchEvent(new Event('cancel', { cancelable: true })); if (/^#\/(join|records\/)/.test(location.hash)) location.hash = '#/records'; else render(); });
 
+if (/^#\/i\//.test(location.hash)) { await (await import('./guest.js')).guest(app); await new Promise(() => {}); } // A co-star's link opens only their invitation.
 await store.open();
 { // A form saved before sections could be edited gets its section names now.
   const l = store.get('library');
@@ -81,6 +83,7 @@ await photos.open([...store.all('shoot'), ...store.all('template')]);
 render();
 drive.start(arrived, () => { document.getElementById('drive')?.replaceChildren(...driveBox().filter(Boolean)); if (document.getElementById('looking')) render(); });
 store.otherTab(render);
+links.start(() => { if (location.hash.startsWith('#/records/link/') || location.hash.startsWith('#/plan/')) render(); else arrived(); });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const policy = globalThis.trustedTypes?.createPolicy('planner-sw', { createScriptURL: u => { if (u !== 'sw.js') throw new TypeError(u); return u; } });

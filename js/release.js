@@ -6,12 +6,13 @@ const hash = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256',
 const sorted = v => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v;
 const wording = r => JSON.stringify(sorted({ version: r.version, form: formFor(r), answers: r.answers }));
 
+export const signedHash = r => hash(wording(r));
 export async function performerSigns(r, sig) {
   r.form = structuredClone(formFor(r));
-  r.signed = { ...sig, at: now(), hash: await hash(wording(r)) };
+  r.signed = { ...sig, at: now(), hash: await signedHash(r) };
 }
 export async function producerSigns(r, sig) {
-  if (r.signed.hash && r.signed.hash !== await hash(wording(r))) throw new Error('Something in this release changed after they signed, so it can’t be locked. Start a new version.');
+  if (r.signed.hash && r.signed.hash !== await signedHash(r)) throw new Error('Something in this release changed after they signed, so it can’t be locked. Start a new version.');
   const countersigned = { ...sig, at: now() }, content = JSON.stringify(sorted({ version: r.version, form: formFor(r), answers: r.answers, signed: r.signed, countersigned }));
   r.locked = { content, hash: await hash(content) }; r.countersigned = countersigned;
   log(r, `Release version ${r.version} signed by both and locked. Fingerprint ${r.locked.hash.slice(0, 12)}`);

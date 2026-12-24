@@ -103,7 +103,7 @@ export const sweep = () => queue(async () => {
   let any = false;
   const work = vault.records.map(r => [r.id, r.shoot, structuredClone(split(r))]);
   for (const [id, shoot, p] of work) { any = await writePart(id, 'release', p.release, shoot, 'docs') || any; any = await writePart(id, 'age', p.age, shoot, 'ids') || any; }
-  if (vault.me) any = await writePart('me', 'me', { name: vault.me, ...(Object.values(vault.usual).some(Boolean) && { usual: { ...vault.usual } }) }, 'all', 'shared') || any;
+  if (vault.me || vault.inbox) any = await writePart('me', 'me', { name: vault.me, ...(Object.values(vault.usual).some(Boolean) && { usual: { ...vault.usual } }), ...(vault.inbox && { inbox: { ...vault.inbox } }) }, 'all', 'shared') || any;
   if (any) onSave();
 });
 
@@ -123,6 +123,7 @@ function join(heads) {
       if (['history', 'old', 'files', 'changed'].includes(k) || flat(body[k]) === flat(b[k])) continue;
       if (k === 'shots') { for (const [x, v] of Object.entries(b.shots || {})) if (v === 'no' || !body.shots[x]) body.shots[x] = v; }
       else if (k === 'answers') { for (const x of new Set([...Object.keys(body.answers), ...Object.keys(b.answers || {})])) if (flat(body.answers[x]) !== flat(b.answers?.[x])) differ('a release answer', String(body.answers[x] ?? ''), String(b.answers?.[x] ?? '')); }
+      else if (k === 'inbox') { if (!body.inbox || (!body.inbox.ok && b.inbox?.ok)) body.inbox = b.inbox; } // Keeps the one the inbox accepted.
       else if (label[k]) differ(label[k], body[k], b[k]);
       else if (body[k] == null) body[k] = structuredClone(b[k]);
       else notes.push({ at: when, text: `Changed on two devices at once. The other device’s ${{ signed: 'performer signature', countersigned: 'producer signature', locked: 'signed release', checked: 'ID check', front: 'ID photo', back: 'ID photo' }[k] || 'copy'} stays in the vault’s earlier versions` });
@@ -145,7 +146,7 @@ async function rebuild() {
   for (const [k, list] of groups) {
     const old = new Set(list.flatMap(x => x.v.parents)), heads = list.filter(x => !old.has(x.id)), { body, notes, same } = join(heads), { rec, part } = heads[0].v;
     saved.set(k, { text: heads.length === 1 || same ? flat(body) : null, heads: heads.map(x => x.id).sort() });
-    if (part === 'me') { vault.me = body.name; vault.usual = body.usual || {}; continue; }
+    if (part === 'me') { vault.me = body.name; vault.usual = body.usual || {}; vault.inbox = body.inbox || null; continue; }
     const r = recs.get(rec) || { id: rec, notes: [] };
     Object.assign(r, body); r.notes.push(...notes); recs.set(rec, r);
   }
@@ -164,7 +165,7 @@ export async function create(pass) {
   begin();
   return n.words;
 }
-function begin() { vault.open = true; vault.records = []; vault.me = null; vault.usual = {}; touched = Date.now(); }
+function begin() { vault.open = true; vault.records = []; vault.me = null; vault.usual = {}; vault.inbox = null; touched = Date.now(); }
 export async function unlock(secret) {
   const k = await c.openVault(header, secret);
   key = k; begin(); seen.clear(); saved.clear();
@@ -179,7 +180,7 @@ export async function change(secret, o) {
 export async function lock(now) {
   if (!key) return;
   if (!now) { try { await sweep(); } catch (e) { toast(e.message); } }
-  key = null; vault.open = false; vault.records = []; vault.me = null; vault.usual = {}; vault.handed = null;
+  key = null; vault.open = false; vault.records = []; vault.me = null; vault.usual = {}; vault.inbox = null; vault.handed = null;
   seen.clear(); saved.clear();
   for (const u of urls.values()) URL.revokeObjectURL(u);
   urls.clear();
@@ -288,7 +289,7 @@ async function bringIn(b) {
 export async function joinRival(secret) {
   const k = await c.openVault(rival, secret);
   await sweep();
-  const next = [], from = key, was = header.id, map = new Map(), at = new Date().toISOString();
+  const inbox = vault.inbox, next = [], from = key, was = header.id, map = new Map(), at = new Date().toISOString();
   const put = async (kind, data, shoot, part) => { const bytes = await lockUp(k, rival.id, kind, data), id = await c.sha256(bytes); next.push([{ id, vault: rival.id, kind, shoot, part, size: bytes.length }, bytes.buffer]); return id; };
   for (const r of structuredClone(vault.records)) {
     const good = r.checked?.of === idFacts(r);
@@ -304,5 +305,5 @@ export async function joinRival(secret) {
   await done(t);
   header = rival; rival = null; key = k; gone = new Set(); items.clear(); for (const [i] of next) items.set(i.id, i);
   seen.clear(); saved.clear(); for (const u of urls.values()) URL.revokeObjectURL(u); urls.clear();
-  await queue(rebuild); onSave();
+  await queue(rebuild); if (inbox?.ok && !vault.inbox?.ok) { vault.inbox = inbox; await sweep(); } onSave();
 }
