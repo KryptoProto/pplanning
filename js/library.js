@@ -49,9 +49,10 @@ export function gearPage(id, render) {
   const own = g.sensorW && !SENSORS.some(s => s[1] === g.sensorW), tone = g.tone ?? 'rgb';
   const body = {
     phone: () => [kind('Type', ['phone', 'camera']), word('Lens buttons', 'steps', { placeholder: LENSES, hint: 'As they show in the camera app, with commas between them.' }), video,
+      number('Main lens aperture, f/', 'stop', 'Fixed on most phones. It fills in the exposure box on your shots.'),
       number('The 1x lens in full-frame mm', 'base', 'Often listed as the main camera’s focal length. 24 is used if you leave it empty.')],
     camera: () => [kind('Type', ['phone', 'camera']), select('Sensor', [...SENSORS.map(s => [String(s[1]), s[0]]), ['own', 'Another size']], own ? 'own' : String(g.sensorW || 36), v => { g.sensorW = v === 'own' ? 30 : +v; save(); render(); }),
-      own && number('Sensor width in mm', 'sensorW'), word('Lens mount', 'mount', { placeholder: 'E, RF, Z', hint: 'Shots only offer lenses with the same mount.' }), video, number('Highest ISO you’d use', 'isoMax', 'Shots warn you when the light needs more than this.')],
+      own && number('Sensor width in mm', 'sensorW'), word('Lens mount', 'mount', { placeholder: 'E, RF, Z', hint: 'Shots only offer lenses with the same mount.' }), video, number('Highest ISO you’d use', 'isoMax', 'The exposure box on your shots warns you above this.')],
     lens: () => [pair(number('Shortest mm', 'focMin'), number('Longest mm', 'focMax')), h('p', { class: 'sub' }, 'For a lens that doesn’t zoom, fill in only the shortest.'),
       pair(number('Widest aperture, f/', 'stop'), word('Lens mount', 'mount', { placeholder: 'E, RF, Z' })), pair(number('Closest focus in feet', 'close'), number('Filter size in mm', 'filter'))],
     light: () => [kind('Type', ['stand', 'room']), field('Mark on diagrams', g.mark, v => { g.mark = v.slice(0, 2); save(); }, { hint: 'One or two characters, such as 1 or S.' }),

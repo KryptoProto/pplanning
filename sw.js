@@ -1,8 +1,8 @@
 // Change VERSION with every release so installed copies pick up the new files.
-const VERSION = 'v19';
+const VERSION = 'v20';
 const FILES = ['./', 'index.html', 'signin.html', 'app.css', 'manifest.webmanifest', 'fonts/gabarito.woff2',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
-  'js/app.js', 'js/ui.js', 'js/store.js', 'js/model.js', 'js/diagram.js', 'js/light.js', 'js/gear.js', 'js/sortable.js',
+  'js/app.js', 'js/ui.js', 'js/store.js', 'js/model.js', 'js/diagram.js', 'js/light.js', 'js/gear.js', 'js/exposure.js', 'js/sortable.js',
   'js/home.js', 'js/drive.js', 'js/config.js', 'js/signin.js', 'js/plan.js', 'js/shot.js', 'js/edit.js', 'js/library.js',
   'js/records.js', 'js/form.js', 'js/join.js', 'js/vault.js', 'js/footage.js',
   'js/photos.js', 'js/refs.js', 'js/heic.js'];

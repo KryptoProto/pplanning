@@ -29,20 +29,12 @@ export function lensText(x) {
 }
 export const fits = (cam, lens) => !cam?.mount || !lens.mount || cam.mount.trim().toLowerCase() === lens.mount.trim().toLowerCase();
 
-// The ISO that gives a normal exposure at the lens's widest setting and 1/50 of a second.
-export function isoFor(x, lux) {
-  const cam = cameraOf(x), l = lensOf(x);
-  if (cam?.type !== 'camera' || !l?.stop || !(lux > 0)) return null;
-  const v = 250 * l.stop ** 2 * 50 / lux;
-  return { iso: v < 100 ? Math.max(1, Math.round(v)) : Math.round(v / 50) * 50, stop: l.stop, over: cam.isoMax ? v > cam.isoMax : false, max: cam.isoMax };
-}
-
 const n = v => v.toLocaleString('en-US');
 export function specText(g) {
   const sensor = SENSORS.find(s => s[1] === g.sensorW)?.[0] || (g.sensorW && `${g.sensorW} mm sensor`), range = g.type === 'lens' && (g.focMin || g.focMax) && zoomRange(g);
   const white = g.tempMin && g.tempMax ? (g.tempMin === g.tempMax ? `${g.tempMin}K` : `${g.tempMin}K to ${g.tempMax}K`) : '';
   return ({
-    phone: () => [lensSteps(g).length && `${listText(lensSteps(g))} lenses`, g.res && `${g.res} video`, g.fps && `up to ${g.fps} fps`],
+    phone: () => [lensSteps(g).length && `${listText(lensSteps(g))} lenses`, g.stop && `f/${g.stop}`, g.res && `${g.res} video`, g.fps && `up to ${g.fps} fps`],
     camera: () => [sensor, g.mount && `${g.mount} mount`, g.res && `${g.res} video`, g.fps && `up to ${g.fps} fps`],
     lens: () => [range && (range[0] === range[1] ? `${range[0]} mm` : `${range[0]} to ${range[1]} mm`), g.stop && `f/${g.stop}`, g.mount && `${g.mount} mount`],
     stand: () => [g.watts && `${n(g.watts)} W`, white, g.tone !== 'white' && g.tone !== 'one' && 'RGB'],

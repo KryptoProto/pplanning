@@ -98,7 +98,7 @@ export function cleanPlan(d) {
     })),
     refs: arr(d.refs).filter(r => safeUrl(r?.url) || isPhoto(r?.photo) || isPhoto(r?.clip)).map(r => ({ id: key(r.id), title: str(r.title, 200), note: str(r.note), ...(isPhoto(r.clip) && { clip: r.clip, secs: Math.round(num(r.secs, 0, 1e5, 0)), size: Math.round(num(r.size, 0, 1e10, 0)) }), ...(isPhoto(r.photo) ? { photo: r.photo, w: Math.round(num(r.w, 1, 4096, 4)), h: Math.round(num(r.h, 1, 4096, 3)) } : !isPhoto(r.clip) && { url: safeUrl(r.url) }) })),
     shots: arr(d.shots).map(x => ({
-      id: key(x?.id), name: str(x?.name, 200), framing: x?.framing === 'Vertical' ? 'Vertical' : 'Horizontal', lens: str(x?.lens, 10), cam: str(x?.cam, 80) || null, glass: str(x?.glass, 80) || null, ...(Number.isFinite(x?.focal) && { focal: num(x.focal, 1, 2000) }), minutes: num(x?.minutes, 0, 600, 3),
+      id: key(x?.id), name: str(x?.name, 200), framing: x?.framing === 'Vertical' ? 'Vertical' : 'Horizontal', lens: str(x?.lens, 10), cam: str(x?.cam, 80) || null, glass: str(x?.glass, 80) || null, ...(x?.expo && typeof x.expo === 'object' && { expo: optNum(optNum(optNum({}, x.expo, 'shutter', 1, 100000), x.expo, 'stop', .5, 64), x.expo, 'iso', 1, 1e7) }), ...(Number.isFinite(x?.focal) && { focal: num(x.focal, 1, 2000) }), minutes: num(x?.minutes, 0, 600, 3),
       use: str(x?.use, 200), camera: str(x?.camera), match: str(x?.match), care: str(x?.care), look: str(x?.look, 80) || null, refs: arr(x?.refs).map(r => str(r, 80)), done: !!x?.done, no: arr(x?.no).map(r => str(r, 80)), without: arr(x?.without).map(r => str(r, 80)),
       lights: arr(x?.lights).map(light),
       phone: { x: num(x?.phone?.x, 0, 100, 20), y: num(x?.phone?.y, 0, 98, 70), tx: num(x?.phone?.tx, 0, 100, 50), ty: num(x?.phone?.ty, 0, 98, 36) },

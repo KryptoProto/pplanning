@@ -4,8 +4,9 @@ import { library, furnish, canTurn, cameras, FURNITURE, START } from './model.js
 import { dragDiagram, diagram, inFrame, mirror, quarterTurn } from './diagram.js';
 import { frame } from './edit.js';
 import { refPicker } from './refs.js';
-import { isLight, cameraOf, lensOf, usesPhone, lensSteps, zoomRange, focal, fits, isoFor } from './gear.js';
-import { gearSpec, lightState, readText, writeText, fromHex, toHex, estimate, room } from './light.js';
+import { isLight, cameraOf, lensOf, usesPhone, lensSteps, zoomRange, focal, fits } from './gear.js';
+import { settings, match, fixes, widest } from './exposure.js';
+import { gearSpec, lightState, readText, writeText, writePower, fromHex, toHex, estimate, room } from './light.js';
 
 const spots = [[16, 62], [84, 62], [10, 36], [90, 36], [16, 88]];
 export const blankLight = (gear, i, aim) => ({ gear, on: false, text: '', color: '#f4b400', mode: 'white', temp: 5600, power: 50, x: spots[i % 5][0], y: spots[i % 5][1], tx: aim.x, ty: aim.y });
@@ -80,15 +81,42 @@ export function shotPage(doc, x, render) {
     gauge.replaceChildren(h('div', { class: 'mix' }, h('i', { color: e.color }), h('p', null, h('b', null, `About ${lux.toLocaleString('en-US')} lux at the focus circle`), h('span', null, 'The square is the mixed color there on something white.'))),
       h('ul', null, e.each.map(q => { const n = Math.round(q.lux / sum * 100); const bar = h('i'); bar.style.width = n + '%'; return h('li', null, h('span', null, name(q)), h('span', { class: 'track' }, bar), h('span', null, n + '%')); })),
       e.each.length > 1 && rest > 0 ? h('p', null, ratio < 1 ? 'No single light is stronger than the rest together. Expect soft, even contrast.' : `${name(e.each[0])} is ${ratio >= 10 ? 'over 10' : ratio.toFixed(1)} times as strong as the rest together. ${ratio > 4 ? 'Expect deep shadows.' : 'Expect gentle shadows.'}`) : '',
-      exposure(e.lux) || '');
+      usesPhone(x) && e.lux < 100 ? h('p', { class: 'care' }, 'Dim for a phone. Expect grain, so raise the power or move a light closer.') : '');
   };
-  const exposure = lux => {
-    if (usesPhone(x)) return lux < 100 && h('p', { class: 'care' }, 'Dim for a phone. Expect grain, so raise the power or move a light closer.');
-    const q = isoFor(x, lux);
-    return q && h('p', { class: q.over ? 'care' : null }, `At f/${q.stop} and 1/50 second, set about ISO ${q.iso.toLocaleString('en-US')}.${q.over ? ` That is above this camera’s highest, ISO ${q.max.toLocaleString('en-US')}, so add light.` : q.iso < 100 ? ' That is very bright, so close the aperture or lower the power.' : ''}`);
+  // Sets the lights from the camera settings. The figures follow every change to the lights, lens or diagram.
+  const expoOut = h('div', { class: 'expo-out', role: 'status' }), expoBox = h('div', { class: 'expo' });
+  const stopsText = v => { const n = Math.abs(v); return n < 1.05 && n >= .95 ? '1 stop' : `${n.toFixed(1)} stops`; };
+  const drawExpo = () => {
+    const m = match(x), s = settings(x), cam = cameraOf(x), wide = widest(x), lux = v => (v < 10 ? +v.toFixed(1) : v < 100 ? Math.round(v) : Math.round(v / 10) * 10).toLocaleString('en-US');
+    if (!m) return expoOut.replaceChildren(h('p', { class: 'sub' }, 'Turn on a light below first.'));
+    const warnings = [wide && s.stop < wide && `This lens only opens to f/${wide}.`, cam?.isoMax < s.iso && `That is above the highest ISO you set for this camera, ${cam.isoMax.toLocaleString('en-US')}.`].filter(Boolean);
+    const close = Math.abs(m.off) < .1, same = m.powers.every(q => q.to === Math.round(q.power)), dark = m.left < 0, name = q => q.g?.name || 'Light';
+    const say = o => o.iso ? `ISO ${o.iso.toLocaleString('en-US')}` : o.stop ? `f/${o.stop}` : `1/${o.shutter}`;
+    const ways = m.limit ? fixes(x, m) : [];
+    const apply = () => {
+      const old = structuredClone({ lights: x.lights, expo: x.expo });
+      for (const q of m.powers) { q.l.power = q.to; q.l.text = writePower(q.l.text, q.to); }
+      x.expo = { ...s };
+      const redo = () => { changed(); drawLights(); if (moving) drawPanel(); };
+      redo(); toast('Lights set', 'Undo', () => { x.lights = old.lights; if (old.expo) x.expo = old.expo; else delete x.expo; redo(); });
+    };
+    expoOut.replaceChildren(...[
+      h('p', null, h('b', null, close ? 'Your lights match these settings.' : `Your lights are ${stopsText(m.off)} too ${m.off > 0 ? 'bright' : 'dark'} for these settings.`), ` You need about ${lux(m.need)} lux at the focus circle and have about ${lux(m.now)}.`),
+      ...warnings.map(t => h('p', { class: 'care' }, t)),
+      m.limit && h('p', { class: 'care' }, `${m.limit === 'high' ? 'At the most these lights can give' : 'At the least these lights can give'} with the same balance, the shot is still ${stopsText(m.left)} too ${dark ? 'dark' : 'bright'}. ${ways.length ? `Change one of these too, or move a light ${dark ? 'closer' : 'back'}:` : `Move a light ${dark ? 'closer, or add another' : 'back, or turn one off'}.`}`),
+      ways.length > 0 && h('div', { class: 'row' }, ways.map(o => h('button', { type: 'button', class: 'quiet', onclick: () => { x.expo = { ...s, ...o }; save(); drawExpoBox(); } }, say(o)))),
+      !close && !same && h('ul', null, m.powers.map(q => h('li', null, h('span', null, name(q)), h('span', null, `${Math.round(q.power)}% now`), h('span', null, `${q.to}%`)))),
+      !close && !same && m.powers.some(q => q.to < 5) && h('p', { class: 'sub' }, 'Whole percents are coarse this low, so the balance between lights may shift a little.'),
+      !close && !same && h('button', { type: 'button', class: 'main', onclick: apply }, m.limit === 'high' ? 'Raise the lights as far as they go' : m.limit === 'low' ? 'Lower the lights as far as they go' : 'Set the lights to match'),
+    ].filter(Boolean));
+  };
+  const drawExpoBox = () => {
+    const s = settings(x), put = (label, k, hint) => field(label, s[k], v => { const n = parseFloat(String(v).replace(/^\s*(1\s*\/|f\s*\/)/i, '')); if (!(n > 0)) return; x.expo = { ...settings(x), [k]: n }; save(); drawExpo(); }, { inputmode: 'decimal', hint });
+    expoBox.replaceChildren(h('div', { class: 'three' }, put('Shutter, 1/', 'shutter'), put('Aperture, f/', 'stop'), put('ISO', 'iso')), expoOut);
+    drawExpo();
   };
   const draw = id => {
-    drawGauge();
+    drawGauge(); drawExpo();
     if (!moving) { stage.replaceChildren(diagram(x, `shot ${no}`)); check(); return; }
     if (!svg) { svg = dragDiagram(x, now => { sel = now; save(); check(); drawPanel(); drawGauge(); }); stage.replaceChildren(svg); }
     const was = sel;
@@ -159,7 +187,7 @@ export function shotPage(doc, x, render) {
   // The lens choices follow the camera.
   const kit = h('div', { class: 'kit' });
   const drawKit = () => {
-    const cams = lib.gear.filter(g => g.type === 'phone' || g.type === 'camera'), cam = cameraOf(x), lens = lensOf(x), again = () => { changed(); drawKit(); spotField.querySelector('label').textContent = usesPhone(x) ? 'Phone position' : 'Camera position'; };
+    const cams = lib.gear.filter(g => g.type === 'phone' || g.type === 'camera'), cam = cameraOf(x), lens = lensOf(x), again = () => { if (x.expo) delete x.expo.stop; changed(); drawKit(); drawExpoBox(); spotField.querySelector('label').textContent = usesPhone(x) ? 'Phone position' : 'Camera position'; };
     const name = g => g.name || 'Unnamed', add = (href, t) => h('p', { class: 'sub' }, h('a', { href }, t));
     const glass = () => {
       const all = lib.gear.filter(g => g.type === 'lens' && (fits(cam, g) || g.id === x.glass)), [a, b] = lens ? zoomRange(lens) : [0, 0];
@@ -179,7 +207,7 @@ export function shotPage(doc, x, render) {
     usesPhone(x) ? choice('Lens', steps.includes(x.lens) || !x.lens ? steps : [...steps, x.lens], x.lens, v => { x.lens = v; changed(); }) : glass()].flat().filter(Boolean));
   };
   const spotField = field(usesPhone(x) ? 'Phone position' : 'Camera position', x.camera, v => { x.camera = v; save(); }, { rows: 2 });
-  drawKit();
+  drawKit(); drawExpoBox();
   draw(); drawLights();
 
   return frame(`Shot ${no}`, base + 'at/' + x.id, [
@@ -191,6 +219,7 @@ export function shotPage(doc, x, render) {
     h('p', { class: 'sub' }, 'A guide, not a meter. It covers distance, height, power, color and wall bounce, but not shadows from people or furniture. Set your ', h('a', { href: '#/library/room' }, 'room size and walls'), ' for a closer guess.'),
     choice('Framing', ['Horizontal', 'Vertical'], x.framing, v => { x.framing = v; changed(); }),
     kit,
+    h('h2', null, 'Exposure'), h('p', { class: 'sub' }, 'Enter your camera settings, and the planner works out how bright your lights should be. Use it as a starting point, then check your camera’s screen.'), expoBox,
     h('div', { class: 'pair' },
       field('Record time in minutes', x.minutes, v => { x.minutes = Math.max(0, parseFloat(v) || 0); save(); }, { type: 'number', inputmode: 'decimal', min: 0 }),
       field('Where it will be used', x.use, v => { x.use = v; save(); })),

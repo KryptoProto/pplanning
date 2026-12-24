@@ -2,6 +2,7 @@ import { h, longDate, time12, rich, plural, listText, isDark, ask } from './ui.j
 import * as store from './store.js';
 import { library, missing, rowText, shotRange, shotNo } from './model.js';
 import { isLight, cameraOf, usesPhone, lensText } from './gear.js';
+import { expoText } from './exposure.js';
 import { diagram } from './diagram.js';
 import { planMenu } from './home.js';
 import { refStrip } from './refs.js';
@@ -62,7 +63,7 @@ export function plan(doc, render) {
   };
   const card = (x, i) => h('article', { id: x.id },
     h('header', null, h('span', { class: 'n' }, i + 1), h('h3', null, x.name || 'Untitled shot'), pencil(base + 'shot/' + x.id, `shot ${i + 1}`)),
-    h('ul', { class: 'chips' }, h('li', { class: 'fr' }, h('i', { class: x.framing === 'Vertical' ? 'v' : 'h' }), x.framing), x.cam && h('li', null, cameraOf(x)?.name || 'Camera not in your gear'), lensText(x) && h('li', null, lensText(x)), x.minutes > 0 && h('li', null, `Record ${x.minutes} min`), x.use && h('li', null, x.use)),
+    h('ul', { class: 'chips' }, h('li', { class: 'fr' }, h('i', { class: x.framing === 'Vertical' ? 'v' : 'h' }), x.framing), x.cam && h('li', null, cameraOf(x)?.name || 'Camera not in your gear'), lensText(x) && h('li', null, lensText(x)), x.expo && h('li', null, expoText(x)), x.minutes > 0 && h('li', null, `Record ${x.minutes} min`), x.use && h('li', null, x.use)),
     shoot && answer(x, i),
     diagram(x, `shot ${i + 1}`),
     h('div', { class: 'tx' },

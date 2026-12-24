@@ -38,6 +38,8 @@ export function lightState(l, gear) {
     height: l.height ?? 5.5,
   };
 }
+// Changes only the power in a written setting.
+export const writePower = (text, p) => { const pct = `${Math.round(p)}%`; return !text ? pct : PCT.test(text) ? text.replace(PCT, pct) : `${text}, ${pct}`; };
 // Keeps the written setting in step with the controls.
 export function writeText(text, st) {
   const parts = text ? text.split(/,\s*/) : [], first = parts[0] || '';
