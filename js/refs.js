@@ -21,6 +21,7 @@ export function refStrip(list) {
   const pics = list.filter(seen), links = list.filter(r => r.url);
   return [pics.length > 0 && h('div', { class: 'tiles' }, pics.map(refTile)), links.length > 0 && h('div', { class: 'row' }, links.map(refTile))];
 }
+export const cameFrom = { to: '', page: '' };
 export function refsPage(doc, render, shotId) {
   const save = () => store.save(doc), shot = doc.shots.find(x => x.id === shotId);
   const join = r => { doc.refs.push(r); if (shot) shot.refs.push(r.id); };
@@ -55,7 +56,7 @@ export function refsPage(doc, render, shotId) {
       doc.shots.length > 0 && h('fieldset', { class: 'nums' }, h('legend', null, 'Use for shots'), h('div', null, doc.shots.map((x, i) => h('label', null, h('input', { type: 'checkbox', checked: x.refs.includes(r.id), 'aria-label': `Shot ${i + 1}, ${x.name || 'untitled'}`, onchange: e => { x.refs = x.refs.filter(q => q !== r.id).concat(e.target.checked ? r.id : []); save(); } }), h('span', null, i + 1))))),
       h('button', { type: 'button', class: 'quiet', onclick: drop }, 'Remove'));
   };
-  return frame('References', shot ? `#/plan/${doc.id}/shot/${shot.id}` : `#/plan/${doc.id}`, [
+  return frame('References', (cameFrom.page === location.hash && cameFrom.to) || `#/plan/${doc.id}/at/${shot ? shot.id : 'refs'}`, [
     shot && h('p', { class: 'sub' }, `Anything you add here is attached to shot ${doc.shots.indexOf(shot) + 1}, ${shot.name || 'untitled'}.`),
     link, h('div', { class: 'row' }, h('button', { type: 'button', class: 'main', onclick: addLink }, 'Add link'), h('button', { type: 'button', class: 'quiet', onclick: addPhotos }, 'Add screenshots or recordings')),
     h('p', { class: 'sub' }, 'For someone else’s post, add its link. The planner doesn’t copy anything from it. Screenshots, photos and screen recordings of up to 300 MB are saved to your Drive with their location removed.'),
