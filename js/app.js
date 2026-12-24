@@ -13,6 +13,7 @@ import { recordsPage, recordPage, invitePage } from './vault.js';
 import { footagePage, watchPage } from './footage.js';
 import { joinPage } from './join.js';
 import { vault } from './records.js';
+import { dragging } from './sortable.js';
 import { cleanForm } from './model.js';
 import { formPage } from './formedit.js';
 import { libraryPage, lookPage, gearPage, roomPage } from './library.js';
@@ -50,7 +51,7 @@ function render() {
 addEventListener('hashchange', () => { scrollTo({ top: 0, behavior: 'instant' }); render(); if (!inUse()) locker.refresh().then(y => y && render()).catch(e => toast(e.message)); });
 // A page someone may be typing or signing on is left alone when something arrives from Drive.
 const inUse = () => vault.handed || wordsShowing() || /^#\/(join|records\/)/.test(location.hash);
-const arrived = async () => { if (inUse()) return; try { await locker.refresh(); } catch (e) { toast(e.message); } if (!inUse() && !(location.hash === '#/records' && document.querySelector('.task :focus'))) render(); };
+const arrived = async () => { if (inUse()) return; if (dragging()) return setTimeout(arrived, 400); try { await locker.refresh(); } catch (e) { toast(e.message); } if (!inUse() && !(location.hash === '#/records' && document.querySelector('.task :focus'))) render(); };
 locker.listen(() => { dropWords(); for (const d of document.querySelectorAll('dialog[open]')) d.dispatchEvent(new Event('cancel', { cancelable: true })); if (/^#\/(join|records\/)/.test(location.hash)) location.hash = '#/records'; else render(); });
 
 await store.open();

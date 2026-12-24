@@ -29,7 +29,7 @@ export function formPage(who, partId, render) {
     const on = x.items.filter(i => itemOn(x, i)).length, n = x.items.length;
     return h('div', { class: 'rowbody line' + (partOn(x) ? '' : ' off') }, h('a', { href: `${here}/${x.id}` }, h('b', null, x.title || (always(x) ? 'People, date and place' : 'Untitled section')), h('span', null, partOn(x) ? on === n ? plural(n, 'point') : `${on} of ${plural(n, 'point')} on` : 'Off')),
       always(x) ? fixed() : toggle('On', !x.off, v => { if (v) delete x.off; else x.off = true; save(true); }), x.own && remover(form.parts, x, 'section', save));
-  }, () => save(true));
+  }, () => save(), render);
   return frame(doc ? 'This shoot’s release' : 'Release form', back, [
     h('p', { class: 'sub' }, doc ? `Only ${doc.name} uses this version.` : 'Every shoot uses this form, unless you give a shoot its own version. Drag to reorder.'), lawyer(),
     before && h('div', { class: 'care' }, h('b', null, 'An earlier version of your form was kept'), h('p', null, 'You imported a new one, or changed the form on two devices.'), h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: async () => { if (!await ask({ title: 'Switch to the earlier version?', text: 'The two versions swap places, so you can switch back.', action: 'Switch' })) return; const l = library(); [l.form, l.formBefore] = [l.formBefore, l.form]; l.form.at = new Date().toISOString(); store.save(l); render(); } }, 'Use the earlier version'), h('button', { class: 'quiet', onclick: async () => { if (!await ask({ title: 'Delete the earlier version?', text: 'This can’t be undone.', action: 'Delete', danger: true })) return; delete library().formBefore; store.save(library()); render(); } }, 'Delete it'))),
@@ -66,7 +66,7 @@ function partPage(form, p, here, save, render) {
   return frame(p.title || (must ? 'People, date and place' : 'New section'), here, [
     (p.title || p.own) && field('Section title', p.title, v => { p.title = v; save(); }),
     must && h('p', { class: 'sub' }, 'This section is part of every release. You can change its wording and add points, but not switch off what’s here.'),
-    p.items.length ? sortable(p.items, row, () => save(true)) : h('p', { class: 'sub' }, 'No points yet.'),
+    p.items.length ? sortable(p.items, row, () => save(), render) : h('p', { class: 'sub' }, 'No points yet.'),
     h('button', { class: 'main', onclick: async () => {
       const kind = await pick('What kind of point?', [['none', 'Wording only'], ['area', 'Written answer'], ['yesno', 'Yes or no']].map(([value, label]) => ({ value, label })));
       if (!kind) return;
