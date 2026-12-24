@@ -83,7 +83,7 @@ async function folder(s) {
 }
 
 // Each shoot has its own folder, named after it. Files are found by their private labels, so a move or a new name never loses one.
-const FOLDER = 'application/vnd.google-apps.folder', PARTS = { docs: ['Documents', 'home'], ids: ['IDs', 'home'], footage: ['Footage', 'home'], raw: ['Unedited', 'footage'], edited: ['Edited', 'footage'] };
+const FOLDER = 'application/vnd.google-apps.folder', PARTS = { docs: ['Documents', 'home'], refs: ['References', 'home'], ids: ['IDs', 'home'], footage: ['Footage', 'home'], raw: ['Unedited', 'footage'], edited: ['Edited', 'footage'] };
 const ALL = 'all', nameOf = d => !d ? 'Deleted shoot' : `${d.name.trim() || 'Untitled shoot'}, ${d.date ? shortDate(d.date) : 'no date yet'}`;
 let dirs = new Map(), ours = new Set();
 async function openDirs(s) {
@@ -112,12 +112,14 @@ async function dir(s, shoot, part) {
   }
 }
 const homeOf = d => d.kind === 'shoot' ? [d.id, 'docs'] : [ALL, 'shared'];
-const usersOf = id => { const all = plans().filter(d => (d.refs || []).some(r => r.photo === id || r.clip === id)); return [...all.filter(d => d.kind === 'shoot'), ...all.filter(d => d.kind !== 'shoot')].map(homeOf); };
+// Reference photos and videos have a folder of their own, apart from the paperwork.
+const refHome = d => d.kind === 'shoot' ? [d.id, 'refs'] : homeOf(d);
+const usersOf = id => { const all = plans().filter(d => (d.refs || []).some(r => r.photo === id || r.clip === id)); return [...all.filter(d => d.kind === 'shoot'), ...all.filter(d => d.kind !== 'shoot')].map(refHome); };
 const picHome = async (s, id) => dir(s, ...(usersOf(id)[0] || [ALL, 'shared']));
 // Moves files into the folder they belong in. A file you moved somewhere of your own stays where you put it.
 async function tidy(s, plansThere, pics, locked) {
   for (const d of store.all('shoot')) {
-    for (const part of ['docs', 'ids', 'raw', 'edited']) await dir(s, d.id, part);
+    for (const part of ['docs', 'refs', 'ids', 'raw', 'edited']) await dir(s, d.id, part);
     const f = dirs.get(`${d.id}/home`), name = nameOf(d);
     if (f.name !== name) { await change(f.id, { name }); f.name = name; }
   }
