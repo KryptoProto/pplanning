@@ -22,8 +22,9 @@
 <p>Connecting Google Drive is optional. If you connect it, the planner asks for one permission: to see, create, change and delete the files it made, and files you choose for it. It can’t see the rest of your Drive.</p>
 <ul class="pl">
 <li><b>What it uses this for:</b> saving a copy of your plans, pictures, screen recordings and encrypted records in your own Drive, and keeping your devices in step. It also reads the email address and ID of the connected account, so it can show which account is in use and avoid mixing two accounts.</li>
-<li><b>Where the data goes:</b> straight between your browser and Google. No one else receives your Google data.</li>
-<li><b>How long access lasts:</b> Google’s access code is kept in the browser tab and runs out after about an hour. That email address, that ID and a list of the saved files stay in the browser until you disconnect.</li>
+<li><b>Where the data goes:</b> files travel straight between your browser and Google. No one else receives them.</li>
+<li><b>How you stay signed in:</b> Google’s long-lasting access key is kept, encrypted, by a small helper hosted by Cloudflare, along with the account’s ID. The helper checks the account’s email address when you sign in, and gives your signed-in devices access codes that run out within the hour. It never handles your files.</li>
+<li><b>How long access lasts:</b> until you disconnect. Disconnecting your last device, or all devices, deletes the key and ends the planner’s access at Google. The email address, ID and a list of the saved files stay in the browser until you disconnect it.</li>
 </ul>
 <p>Google user data is never sold, never used for advertising, and never passed to anyone else. The planner’s use of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements.</p>
 <h2>Invitation links</h2>

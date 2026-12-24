@@ -1,0 +1,11 @@
+{
+  "name": "planner-signin",
+  "main": "signin.js",
+  "compatibility_date": "2026-08-01",
+  "observability": { "enabled": false },
+  // Set these two as secrets, never here: GOOGLE_SECRET (the client secret) and OWNER_EMAIL (the only account allowed in).
+  "vars": { "SITE": "https://pplanning.alyxyeen.com", "CLIENT_ID": "465115150964-2tuhvme3cduvgcg9bmnmq61pes31tq3q.apps.googleusercontent.com" },
+  "durable_objects": { "bindings": [{ "name": "KEEPER", "class_name": "Keeper" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Keeper"] }],
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "7302", "simple": { "limit": 60, "period": 60 } }]
+}

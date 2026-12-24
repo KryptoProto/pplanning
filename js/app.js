@@ -17,6 +17,8 @@ import { dragging } from './sortable.js';
 import { cleanForm } from './model.js';
 import { formPage } from './formedit.js';
 import * as links from './links.js';
+import { own, owned } from './keeper.js';
+import { privatePage } from './private.js';
 import { libraryPage, lookPage, gearPage, roomPage } from './library.js';
 
 const app = document.getElementById('app');
@@ -59,7 +61,9 @@ function putBack() {
   cameFrom.to = '';
   scrollTo({ top: at ? at.getBoundingClientRect().top + scrollY - top : y, behavior: 'instant' });
 }
+let shut = false; // Nothing is drawn over the private page.
 function render() {
+  if (shut) return;
   app.replaceChildren(...view().filter(Boolean));
   const here = app.querySelector('nav [aria-current]'); if (here) here.parentNode.scrollLeft = here.offsetLeft - 60;
   document.title = (app.querySelector('h1')?.textContent || 'Shoots') + ' | Shoot planner';
@@ -79,6 +83,8 @@ await store.open();
   if (l?.form && !l.form.parts[0]?.id) try { l.form = cleanForm(l.form); store.put(l); } catch { /* Left as it was. */ }
 }
 await locker.open();
+// Someone new only sees that this is private. This keeps the site tidy and protects nothing by itself: plans are never on the site.
+if (drive.ready && !owned()) { if (store.any() || locker.made() || locker.damaged()) own(); else { shut = true; await privatePage(app); shut = false; } }
 await photos.open([...store.all('shoot'), ...store.all('template')]);
 render();
 drive.start(arrived, () => { document.getElementById('drive')?.replaceChildren(...driveBox().filter(Boolean)); if (document.getElementById('looking')) render(); });
