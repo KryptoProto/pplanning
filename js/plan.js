@@ -7,7 +7,7 @@ import { diagram } from './diagram.js';
 import { planMenu } from './home.js';
 import { refStrip } from './refs.js';
 import { clearBox } from './vault.js';
-import { vault, blocks, whoIs } from './records.js';
+import { vault, blocks, saidNo, whoIs } from './records.js';
 
 export const jump = (id, behavior) => document.getElementById(id)?.scrollIntoView({ behavior });
 const pencil = (href, what) => h('a', { class: 'edit', href, 'aria-label': `Edit ${what}` }, 'Edit');
@@ -53,7 +53,7 @@ export function plan(doc, render) {
 
   // A No blocks the shot until it is planned without that person. There is no way to film it with them.
   const answer = (x, i) => {
-    const stop = blocks(x), out = (x.without || []).filter(id => (x.no || []).includes(id));
+    const stop = blocks(x), out = (x.without || []).filter(id => saidNo(x).includes(id));
     return [stop.map(id => h('div', { class: 'stop' }, h('b', null, `Blocked for ${whoIs(id)}`), h('p', null, 'They said no to this shot, so it can’t be marked as filmed.'),
       vault.open ? h('button', { type: 'button', class: 'quiet', onclick: async () => {
         if (!await ask({ title: `Film shot ${i + 1} without ${whoIs(id)}?`, text: 'Choose this only if they won’t be in the shot at all. Their No stays on record.', action: 'Film without them' })) return;

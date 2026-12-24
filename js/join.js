@@ -1,7 +1,8 @@
 // What a co-star sees from their invitation link.
-import { h, field, longDate, listText, toast } from './ui.js';
+import { h, field, longDate, listText, toast, saveFile } from './ui.js';
 import { vault, adultOn, idValidOn, filmDate, shootOf, now, log, applyAnswers } from './records.js';
 import { validEmail } from './footage.js';
+import { performerSigns, releasePdf, pdfName } from './release.js';
 import { formBody, unanswered, signPad, sampleId } from './form.js';
 
 const at = new Map();
@@ -10,6 +11,7 @@ export function joinPage(id, render) {
   if (!r || (r.sentAt && at.get(id) !== 6)) return [h('main', { class: 'band' }, h('h1', null, 'This link has been used'), h('p', { class: 'sub' }, 'Ask the person who sent it for a new one.'), h('a', { class: 'btn', href: '#/records' }, 'Back to records'))];
   const form = vault.form, doc = shootOf(r), date = filmDate(r), a = r.answers;
   if (!r.sentAt && at.get(id) === 6) at.delete(id); // A new version starts from the beginning.
+  if (!r.sentAt && doc) a.date = doc.date || '';
   const step = at.get(id) || 0;
   const go = n => { at.set(id, n); render(); scrollTo({ top: 0, behavior: 'instant' }); };
   const errors = h('div', { role: 'alert' });
@@ -18,7 +20,7 @@ export function joinPage(id, render) {
   const page = (title, intro, body, next, label = 'Next') => [
     h('header', { class: 'joinhead' }, h('div', null, h('p', null, step ? `Step ${step} of 5: ${names[step]}` : 'Invitation'), step > 0 && h('div', { class: 'steps' }, [1, 2, 3, 4, 5].map(i => h('i', { class: i <= step ? 'on' : null }))))),
     h('main', { class: 'band form join' }, h('h1', null, title), intro && h('p', { class: 'sub' }, intro), body, errors, h('div', { class: 'row' }, step > 0 && h('button', { type: 'button', class: 'quiet', onclick: () => go(step - 1) }, 'Back'), h('button', { type: 'button', class: 'main', onclick: next }, label)),
-      h('p', { class: 'saved' }, 'Design preview. Use made-up details only. Nothing is saved or sent.'))];
+      h('p', { class: 'saved' }, 'Practice mode. Use made-up details only. Nothing is saved or sent.'))];
 
   if (step === 0) return page(`Hi ${r.invitee}`, null, [
     h('p', null, `${a.producer} has invited you to a shoot${date ? ` on ${longDate(date)}` : ''}. Before filming, please read the release, sign it and add a photo of your ID.`),
@@ -66,14 +68,14 @@ export function joinPage(id, render) {
       h('details', { class: 'fold' }, h('summary', null, 'Read the release again'), h('div', { class: 'sheet' }, formBody(form, a, 'read'))),
       field(form.sign.initials[0], initials, v => { initials = v; }, { class: 'short' }), signPad(form.sign.performer, v => { image = v; }),
       h('p', { class: 'sub' }, 'The date and time are added when you send.')],
-    () => {
-      const e = []; if (!initials.trim()) e.push('Add your initials.'); if (!image) e.push('Draw your signature.');
+    async () => {
+      const e = []; if (!a.date) e.push('The producer hasn’t set the filming date yet, so this can’t be signed.'); if (!initials.trim()) e.push('Add your initials.'); if (!image) e.push('Draw your signature.');
       if (stop(e)) return;
-      r.signed = { image, at: now(), initials: initials.trim() }; r.sentAt = r.signed.at;
+      await performerSigns(r, { image, initials: initials.trim() }); r.sentAt = r.signed.at;
       log(r, 'Details, ID and signed release received'); applyAnswers(r); go(6);
     }, 'Sign and send');
   }
   return [h('main', { class: 'band form join' }, h('h1', null, 'All sent'), h('p', null, `Thank you, ${r.invitee}. ${a.producer} will check your details and sign the release too.`),
-    h('ul', { class: 'pl' }, h('li', null, 'Bring your original ID to the shoot. Filming can’t start until it has been checked.'), h('li', null, 'Your copy will have the signed release, without the age record.'), h('li', null, 'You can still change your mind about any shot.')),
-    h('div', { class: 'row' }, h('button', { class: 'main', onclick: () => toast('The finished site saves a PDF here.') }, 'Save my copy'), h('a', { class: 'quiet', href: '#/records', onclick: () => at.delete(id) }, 'Go back to the producer’s side')))];
+    h('ul', { class: 'pl' }, h('li', null, 'Bring your original ID to the shoot. Filming can’t start until it has been checked.'), h('li', null, 'Your copy has the release without the age record. It shows only your signature until the producer signs too.'), h('li', null, 'You can still change your mind about any shot.')),
+    h('div', { class: 'row' }, h('button', { class: 'main', onclick: async () => { try { await saveFile(pdfName(r, r.version, 'release'), await releasePdf(r)); } catch (e) { toast(e.message); } } }, 'Save my copy'), h('a', { class: 'quiet', href: '#/records', onclick: () => at.delete(id) }, 'Go back to the producer’s side')))];
 }

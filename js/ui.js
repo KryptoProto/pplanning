@@ -117,7 +117,7 @@ export function select(label, options, value, set) {
   return h('div', { class: 'field' }, h('label', { for: id }, label), el);
 }
 export async function saveFile(name, data) {
-  const file = new File([JSON.stringify(data, null, 1)], name, { type: 'application/json' });
+  const file = data instanceof Blob ? new File([data], name, { type: data.type }) : new File([JSON.stringify(data, null, 1)], name, { type: 'application/json' });
   if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file] }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
   }

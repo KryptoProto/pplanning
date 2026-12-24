@@ -2,7 +2,7 @@ import { uid, safeUrl, listText, plural } from './ui.js';
 import * as store from './store.js';
 import { TYPES, NUMBERS, WORDS, TONES, usesPhone, lensOf, cameraOf } from './gear.js';
 import { isPhoto, pack, unpack, usedIn } from './photos.js';
-export const FORMAT = 'shoot-planner', FORMAT_VERSION = 2; // 2 added cameras, lenses and light limits.
+export const FORMAT = 'shoot-planner', FORMAT_VERSION = 3; // 2 added cameras, lenses and light limits. 3 added the release form.
 
 export const library = () => store.get('library') || { id: 'library', kind: 'library', gear: [], looks: [] };
 // Furniture for the room diagram. `turn` counts quarter turns; at 0 the back is toward the top wall.
@@ -107,7 +107,31 @@ export function cleanPlan(d) {
     })),
   };
 }
+// The release form's wording lives in the library, never in this site's code. A form with a missing part is refused.
+const NEEDED = ['performer', 'stage', 'producer', 'date', 'place', 'pay', 'takedown'];
+function cleanForm(f) {
+  const bad = why => new Error(`That release form can’t be used: ${why}.`), ids = [];
+  const id = v => { if (typeof v !== 'string' || !/^[a-z]\w{0,39}$/i.test(v) || v in {}) throw bad('one of its fields has no proper name'); ids.push(v); return v; };
+  const field = (x, deep) => {
+    const type = ['text', 'date', 'area', 'yesno', 'tick', 'either'].includes(x?.type) ? x.type : 'text', o = { type, id: id(x?.id), label: str(x?.label, 500) };
+    for (const k of ['bare', 'required', 'short']) if (x[k] === true) o[k] = true;
+    if (['producer', 'details', 'draft'].includes(x.by)) o.by = x.by;
+    if (type === 'tick') o.more = str(x.more, 100);
+    if (type === 'either') { if (deep) throw bad('its choices are nested too deeply'); o.options = arr(x.options).map(q => ({ value: str(q?.value, 80), label: str(q?.label, 500), ...(q?.text && { text: str(q.text) }), fields: arr(q?.fields).map(z => field(z, true)) })); }
+    return o;
+  };
+  const words = v => arr(v).map(x => str(x, 500));
+  const out = { title: str(f?.title, 200), notes: words(f?.notes), parts: arr(f?.parts).map(p => ({ title: str(p?.title, 300), items: arr(p?.items).map(i => ({ ...(Number.isFinite(i?.n) && { n: i.n }), ...(i?.text && { text: str(i.text, 20000) }), ...(Array.isArray(i?.fields) && { fields: i.fields.slice(0, 100).map(x => field(x)) }) })) })),
+    sign: { title: str(f?.sign?.title, 200), text: str(f?.sign?.text), performer: str(f?.sign?.performer, 200), producer: str(f?.sign?.producer, 200), initials: words(f?.sign?.initials).slice(0, 2) },
+    age: { title: str(f?.age?.title, 200), notes: words(f?.age?.notes), text: str(f?.age?.text), rows: arr(f?.age?.rows).map(r => words(r).slice(0, 3)), attached: words(f?.age?.attached).slice(0, 2), signed: str(f?.age?.signed, 200) } };
+  const lost = NEEDED.filter(k => !ids.includes(k));
+  if (lost.length) throw bad(`it has no ${listText(lost)} field`);
+  if (new Set(ids).size !== ids.length) throw bad('two of its fields share a name');
+  if (!out.title || !out.sign.performer || !out.sign.producer || out.sign.initials.length < 2 || !out.age.rows.length || out.age.attached.length < 2) throw bad('its signature or age record part is missing');
+  return out;
+}
 const cleanLibrary = l => ({
+  ...(l?.form && { form: cleanForm(l.form) }),
   ...(l?.room && { room: { ...(typeof l.room.show === 'boolean' && { show: l.room.show }), ...(typeof l.room.walls === 'string' && { walls: str(l.room.walls, 20) }), ...['width', 'balance'].reduce((o, k) => optNum(o, l.room, k, k === 'width' ? 5 : 1000, k === 'width' ? 100 : 20000), {}) } }),
   gear: arr(l?.gear).map(g => {
     const o = { id: key(g?.id), type: Object.hasOwn(TYPES, g?.type) ? g.type : 'other', mark: str(g?.mark, 2), name: str(g?.name, 100), note: str(g?.note) };
@@ -129,13 +153,18 @@ function restored(d) {
   p.name += ' (from backup)';
   return p;
 }
-export const backupFile = async () => ({ format: FORMAT, formatVersion: FORMAT_VERSION, backup: true, made: new Date().toISOString(), plans: [...store.all('shoot'), ...store.all('template')], library: { gear: library().gear, looks: library().looks, room: library().room }, photos: await pack(usedIn([...store.all('shoot'), ...store.all('template')])) });
+export const backupFile = async () => ({ format: FORMAT, formatVersion: FORMAT_VERSION, backup: true, made: new Date().toISOString(), plans: [...store.all('shoot'), ...store.all('template')], library: { gear: library().gear, looks: library().looks, room: library().room, ...(library().form && { form: library().form }) }, photos: await pack(usedIn([...store.all('shoot'), ...store.all('template')])) });
 // Photos come in after the plans that use them.
 export const importPhotos = text => unpack(JSON.parse(text).photos, usedIn([...store.all('shoot'), ...store.all('template')]));
 
 export function importFile(text) {
   let f;
   try { f = JSON.parse(text); } catch { throw new Error('That file is not a planner file. Choose one that ends in .json.'); }
+  if (f?.format === 'shoot-form') {
+    if (f.formatVersion > 1) throw new Error('That form was made for a newer version of the planner. Update this site, then import it again.');
+    store.save({ ...structuredClone(library()), form: cleanForm(f) });
+    return 'form';
+  }
   if (f?.format !== FORMAT) throw new Error('That file is not a planner file.');
   if (f.formatVersion > FORMAT_VERSION) throw new Error('That file was made by a newer version of the planner. Update this site, then import it again.');
   const plans = arr(f.plans).map(d => f.backup === true ? restored(d) : cleanPlan(d)).filter(Boolean), lib = cleanLibrary(f.library);
@@ -145,6 +174,7 @@ export function importFile(text) {
   for (const k of ['gear', 'looks']) for (const i of lib[k]) if (!mine[k].some(m => m.id === i.id)) mine[k].push(i);
   for (const g of mine.gear) { const from = lib.gear.find(x => x.id === g.id); for (const k of [...Object.keys(NUMBERS), ...WORDS, 'tone']) if (g[k] == null && from?.[k] != null) g[k] = from[k]; }
   if (!mine.room && lib.room) mine.room = lib.room;
+  if (!mine.form && lib.form) mine.form = lib.form;
   store.save(mine);
   return plans;
 }
@@ -170,6 +200,7 @@ export function mergeLibrary(main, other) {
     else if (JSON.stringify(cleanLibrary({ [k]: [m] })) !== JSON.stringify(cleanLibrary({ [k]: [i] }))) out[k].push({ ...structuredClone(i), id: uid(), name: `${i.name} (other device)` });
   }
   out.room ||= other.room;
+  if (!out.form && other.form) out.form = other.form;
   return out;
 }
 export const exportFile = async plan => ({ format: FORMAT, formatVersion: FORMAT_VERSION, plans: [plan], library: { gear: library().gear, looks: library().looks }, photos: await pack(usedIn([plan])) });
