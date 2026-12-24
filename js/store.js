@@ -17,7 +17,24 @@ export async function open() {
 export const get = id => docs.get(id);
 export const all = kind => [...docs.values()].filter(d => d.kind === kind);
 
-let heard = () => {};
+let heard = () => {}, elsewhere = () => {};
+// Tabs on one device share what they save, so an old tab can't write over a newer plan.
+const tabs = globalThis.BroadcastChannel ? new BroadcastChannel('planner') : null;
+export const otherTab = f => { elsewhere = f; };
+if (tabs) tabs.onmessage = async ({ data }) => {
+  if (!db || !Array.isArray(data)) return;
+  let any = false;
+  for (const id of data) {
+    if (dirty.has(id)) continue;
+    const d = await req(db.transaction('docs').objectStore('docs').get(id));
+    if (dirty.has(id)) continue;
+    const old = docs.get(id);
+    if (!d) docs.delete(id);
+    else if (old) { for (const k of Object.keys(old)) delete old[k]; Object.assign(old, d); } else docs.set(id, d);
+    any ||= id !== 'sync';
+  }
+  if (any) elsewhere();
+};
 export const listen = f => { heard = f; };
 export function put(doc) { docs.set(doc.id, doc); dirty.add(doc.id); clearTimeout(timer); timer = setTimeout(flush, 250); }
 export function save(doc) {
@@ -43,6 +60,7 @@ export async function flush() {
     const t = db.transaction('docs', 'readwrite'), st = t.objectStore('docs');
     for (const id of ids) docs.has(id) ? st.put(docs.get(id)) : st.delete(id);
     await new Promise((ok, no) => { t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error); });
+    tabs?.postMessage(ids);
   } catch {
     ids.forEach(i => dirty.add(i));
     toast('This device could not save your last change. Free up space, then try again.', 'Try again', flush);

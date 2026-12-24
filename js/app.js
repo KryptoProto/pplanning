@@ -40,6 +40,7 @@ addEventListener('hashchange', () => { scrollTo({ top: 0, behavior: 'instant' })
 await store.open();
 render();
 drive.start(render, () => document.getElementById('drive')?.replaceChildren(...driveBox().filter(Boolean)));
+store.otherTab(render);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const policy = globalThis.trustedTypes?.createPolicy('planner-sw', { createScriptURL: u => { if (u !== 'sw.js') throw new TypeError(u); return u; } });
