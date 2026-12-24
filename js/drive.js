@@ -192,7 +192,7 @@ async function clips(s, there) {
       s.photos[id] = { file, up }; keep(s); at = 0;
     }
     for (;;) {
-      say('busy', `Saving a screen recording to Google Drive: ${Math.floor(at / blob.size * 100)}%.`);
+      say('busy', `Saving a video to Google Drive: ${Math.floor(at / blob.size * 100)}%.`);
       const end = Math.min(at + PIECE, blob.size);
       const r = await call(up, { method: 'PUT', answer: true, wait: 180000, headers: { 'Content-Range': `bytes ${at}-${end - 1}/${blob.size}` }, body: blob.slice(at, end) });
       if (r.ok) { s.photos[id] = { file: s.photos[id].file, ok: true }; keep(s); break; }

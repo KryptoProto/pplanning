@@ -1,5 +1,5 @@
 // Reference photos on this device. Every photo is redrawn as a fresh JPEG first, which leaves its location and camera data behind.
-import { h, uid } from './ui.js';
+import { h, uid, safeUrl } from './ui.js';
 
 const LONG = 2048, urls = new Map(), have = new Set();
 let db;
@@ -186,7 +186,7 @@ export function picture(r, cls) {
   return img;
 }
 export function look(r) {
-  const box = h('dialog', { class: 'viewer', 'aria-label': r.title || 'Reference photo' }, r.clip ? player(r) : picture(r), (r.title || r.note) && h('p', null, [r.title, r.note].filter(Boolean).join('. ')), h('button', { type: 'button', class: 'main', onclick: () => box.close() }, 'Close'));
+  const box = h('dialog', { class: 'viewer', 'aria-label': r.title || 'Reference photo' }, r.clip ? player(r) : picture(r), (r.title || r.note) && h('p', null, [r.title, r.note].filter(Boolean).join('. ')), r.from && h('p', null, h('a', { href: safeUrl(r.from), target: '_blank', rel: 'noopener noreferrer' }, 'Open post')), h('button', { type: 'button', class: 'main', onclick: () => box.close() }, 'Close'));
   box.addEventListener('close', () => box.remove());
   document.body.append(box); box.showModal();
 }

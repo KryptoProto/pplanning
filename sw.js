@@ -1,11 +1,11 @@
 // Change VERSION with every release so installed copies pick up the new files.
-const VERSION = 'v18';
-const FILES = ['./', 'index.html', 'signin.html', 'app.css', 'manifest.webmanifest', 'fonts/gabarito.woff2',
+const VERSION = 'v19';
+const FILES = ['./', 'index.html', 'signin.html', 'xsignin.html', 'app.css', 'manifest.webmanifest', 'fonts/gabarito.woff2',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/app.js', 'js/ui.js', 'js/store.js', 'js/model.js', 'js/diagram.js', 'js/light.js', 'js/sortable.js',
   'js/home.js', 'js/drive.js', 'js/config.js', 'js/signin.js', 'js/plan.js', 'js/shot.js', 'js/edit.js', 'js/library.js',
   'js/records.js', 'js/form.js', 'js/join.js', 'js/vault.js', 'js/footage.js',
-  'js/photos.js', 'js/refs.js', 'js/heic.js'];
+  'js/photos.js', 'js/refs.js', 'js/heic.js', 'js/xvideo.js', 'js/xsignin.js'];
 
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
@@ -19,7 +19,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    const hit = await cache.match(e.request.mode !== 'navigate' ? e.request : url.pathname.endsWith('/signin.html') ? 'signin.html' : 'index.html', { ignoreSearch: true });
+    const hit = await cache.match(e.request.mode !== 'navigate' ? e.request : url.pathname.match(/\/(x?signin\.html)$/)?.[1] || 'index.html', { ignoreSearch: true });
     if (hit) return hit;
     const got = await fetch(e.request);
     // The large photo reader is only kept on devices that need it.
