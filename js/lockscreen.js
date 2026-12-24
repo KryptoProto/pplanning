@@ -57,14 +57,24 @@ function restoreBox(render) {
 }
 const chooseBackup = render => async () => { const f = await pickFile(''); if (f) { restoring = { file: f }; render(); } };
 
+// Records made on another device have to be found before a new set is started here. This says what that is waiting for.
+function looking() {
+  const { phase, text } = drive.status;
+  const [title, why, action, run] = phase === 'signin' ? ['Sign in to Google Drive again', 'Google signs you out after about an hour. The planner needs to check your Drive for records you already have. Then you can set them up here.', 'Sign in again', drive.signIn]
+    : phase === 'offline' ? ['No connection to Google Drive', 'The planner needs to check your Drive for records you already have. It tries again when you’re back online.', 'Try again', drive.sync]
+    : phase === 'error' ? ['Google Drive could not be checked', text, 'Try again', drive.sync]
+    : ['Checking Google Drive for your records', 'This only takes a moment. You can set up your records right after.'];
+  return h('div', { id: 'looking', role: 'status' }, h('div', { class: action ? 'care' : 'checking' }, h('b', null, title), h('p', null, why)), action && h('div', { class: 'row' }, h('button', { class: 'main', onclick: () => run() }, action)));
+}
+
 export function lockScreen(render) {
   if (restoring) return restoreBox(render);
   if (vault.demo) return h('section', { class: 'lock' }, h('h2', null, 'Records are locked'), h('p', { class: 'sub' }, 'The live site asks for your passphrase here, and locks again when you step away.'), h('button', { class: 'main', onclick: () => { vault.open = true; render(); } }, 'Open sample records'));
   if (locker.damaged()) return h('div', { class: 'care' }, h('b', null, 'The records on this device can’t be read right now'), h('p', null, 'Nothing was deleted. Close the planner and open it again. If this stays, use another device or a backup.'));
   if (!locker.made()) {
-    const wait = drive.ready && drive.linked() && drive.status.phase !== 'ok';
+    const wait = drive.ready && drive.linked() && !drive.status.looked;
     return h('div', null, h('h2', null, 'Set up your records'), h('p', { class: 'sub' }, 'Releases, IDs and age records are encrypted on this device before they are saved or sent to your Drive. Only your passphrase or recovery key opens them.'),
-      wait ? [h('div', { class: 'care' }, h('b', null, 'Check Google Drive first'), h('p', null, 'You may already have records there from another device. Sign in, wait until everything is saved, then come back here.')), h('a', { class: 'btn', href: '#/' }, 'Go to Google Drive')]
+      wait ? looking()
         : [!drive.linked() && h('p', { class: 'care' }, 'If you already set this up on another device, connect Google Drive on the Shoots page first instead of starting again.'),
           newPass('Set up records', 'Your passphrase is never saved or sent anywhere. If you lose both it and your recovery key, nobody can open your records.', async pass => { making = true; try { words = await locker.create(pass); } catch (e) { making = null; throw e; } render(); })],
       h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: chooseBackup(render) }, 'Restore a backup')));

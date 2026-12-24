@@ -131,3 +131,4 @@ input[type=date]{-webkit-appearance:none;appearance:none;display:block;max-width
 .rowbody.off>a,.rowbody.off .field{opacity:.6}.fixed{margin:0;white-space:nowrap}.rowbody .done{min-height:44px;flex:none}.point-edit{display:grid;gap:12px;flex:1}.point-edit .bar b{flex:1}
 .fixed{padding-right:12px}.care+h2{margin-top:32px}
 @media (max-width:440px){nav a{padding:0 clamp(7px,3.3vw,14px);font-size:clamp(15px,4.3vw,17px)}}
+.checking{background:var(--pl);border-radius:18px;padding:14px 18px;overflow:hidden;position:relative}.checking p{margin:4px 0 6px}.checking::after{content:"";position:absolute;left:0;bottom:0;height:4px;width:40%;background:var(--amb);border-radius:4px;animation:checking 1.2s ease-in-out infinite alternate}@keyframes checking{to{left:60%}}@media(prefers-reduced-motion:reduce){.checking::after{animation:none;width:100%}}

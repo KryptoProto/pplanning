@@ -10,7 +10,7 @@ import { packDoc, unpackDoc, sameDoc, mergeLibrary } from './model.js';
 const API = 'https://www.googleapis.com/drive/v3', UP = 'https://www.googleapis.com/upload/drive/v3';
 const META = 'id,name,trashed,createdTime,headRevisionId,parents,shared,appProperties';
 export const ready = !!GOOGLE_CLIENT_ID;
-export const status = { phase: 'signin', text: '', shared: [] };
+export const status = { phase: 'signin', text: '', shared: [], looked: false }; // looked: this Drive was checked for records.
 let running = null, again = false, paused = false, timer, applied = () => {}, watching = () => {}, checked = '';
 
 class SignIn extends Error {}
@@ -265,11 +265,23 @@ export async function getClip(id) {
 }
 
 // Locked records. Drive only ever gets the encrypted bytes, and an item that is there is never written over.
-async function records(s) {
+const get = async f => JSON.parse(await call(`${API}/files/${encodeURIComponent(f.id)}?alt=media`, { raw: true }));
+async function keyFiles() {
   const keys = await list('vault-key'), main = keys.sort((a, b) => (a.createdTime < b.createdTime ? -1 : 1))[0]?.appProperties.vault;
+  return [main, keys.filter(f => f.appProperties.vault === main).sort((a, b) => b.appProperties.rev - a.appProperties.rev || (a.appProperties.at > b.appProperties.at ? -1 : 1))];
+}
+// Goes first, so setting up records never waits for plans, moves or a long recording.
+async function look() {
+  if (status.looked) return;
+  if (!locker.made() && !locker.damaged()) {
+    const [main, mine] = await keyFiles();
+    if (main && !locker.made()) { await locker.setHeader(await get(mine[0]), true); applied(); }
+  }
+  status.looked = true; watching();
+}
+async function records(s) {
+  const [main, mine] = await keyFiles();
   s.vault ||= {};
-  const get = async f => JSON.parse(await call(`${API}/files/${encodeURIComponent(f.id)}?alt=media`, { raw: true }));
-  const mine = keys.filter(f => f.appProperties.vault === main).sort((a, b) => b.appProperties.rev - a.appProperties.rev || (a.appProperties.at > b.appProperties.at ? -1 : 1));
   if (main && (!locker.made() || (locker.head().id !== main && !locker.ids().length && !locker.isOpen()))) { if (locker.damaged()) return []; await locker.setHeader(await get(mine[0]), true); applied(); }
   const h = locker.head();
   if (!h) return [];
@@ -322,11 +334,13 @@ async function pass() {
     const u = (await call(`${API}/about?fields=user(permissionId,emailAddress)`)).user;
     if (s.account && s.account !== u.permissionId) {
       if (!await ask({ title: 'Use this Google account instead?', text: `This device was saving to ${s.email}. You signed in as ${u.emailAddress}. Switching saves a copy of every plan on this device to the new account. The old account keeps its files.`, action: 'Switch account' })) { sessionStorage.removeItem('planner-token'); throw new SignIn(); }
+      status.looked = false;
       s = { ...link(), root: null, dirs: {}, files: {}, photos: {}, vault: {} };
     }
     Object.assign(s, { account: u.permissionId, email: u.emailAddress }); keep(s);
     checked = token();
   }
+  await look();
   await openDirs(s);
   const found = new Map(), spare = [];
   for (const f of (await list()).sort((a, b) => (a.createdTime < b.createdTime ? -1 : 1))) {
@@ -384,4 +398,4 @@ export function start(onApplied, onStatus) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
   sync();
 }
-export function disconnect() { sessionStorage.removeItem('planner-token'); sessionStorage.removeItem('planner-account'); checked = ''; store.drop('sync'); say('signin'); }
+export function disconnect() { sessionStorage.removeItem('planner-token'); sessionStorage.removeItem('planner-account'); checked = ''; status.looked = false; store.drop('sync'); say('signin'); }
