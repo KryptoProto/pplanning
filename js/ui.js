@@ -122,9 +122,12 @@ export async function saveFile(name, data) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   return true;
 }
+// The input has to be on the page: iPhone Safari can drop one that isn't and never report the choice.
 export function pickFile(accept) {
   return new Promise(done => {
-    const i = h('input', { type: 'file', accept, onchange: () => done(i.files[0]) });
+    const end = f => { i.remove(); done(f); };
+    const i = h('input', { type: 'file', accept, class: 'hide', 'aria-hidden': 'true', tabindex: -1, onchange: () => end(i.files[0]), oncancel: () => end() });
+    document.body.append(i);
     i.click();
   });
 }

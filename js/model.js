@@ -124,7 +124,7 @@ export const backupFile = () => ({ format: FORMAT, formatVersion: FORMAT_VERSION
 export function importFile(text) {
   let f;
   try { f = JSON.parse(text); } catch { throw new Error('That file is not a planner file. Choose one that ends in .json.'); }
-  if (f?.format !== FORMAT) throw new Error('That file is not a planner file. Nothing was imported.');
+  if (f?.format !== FORMAT) throw new Error('That file is not a planner file.');
   if (f.formatVersion > FORMAT_VERSION) throw new Error('That file was made by a newer version of the planner. Update this site, then import it again.');
   const plans = arr(f.plans).map(d => f.backup === true ? restored(d) : cleanPlan(d)).filter(Boolean), lib = cleanLibrary(f.library);
   plans.forEach(store.save);

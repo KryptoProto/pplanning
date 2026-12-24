@@ -22,10 +22,10 @@ async function blank(kind) {
   location.hash = `#/plan/${d.id}`;
 }
 async function bring(render) {
-  const f = await pickFile('.json,application/json');
+  const f = await pickFile();
   if (!f) return;
   try { const p = importFile(await f.text()); render(); toast(p.length ? `Imported ${plural(p.length, 'plan')}` : 'You already have everything in that file.'); }
-  catch (e) { toast(e.message); }
+  catch (e) { await ask({ title: 'Nothing was imported', text: `${e.message} You chose ${f.name}.`, action: 'Close' }); }
 }
 export function planMenu(doc, render) {
   const again = () => { location.hash = '#/'; render(); };
