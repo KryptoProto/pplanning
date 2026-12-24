@@ -6,9 +6,9 @@ import { hex } from './crypt.js';
 import { lockScreen, inTheWay, vaultTools, plainWarning } from './lockscreen.js';
 import { differs } from './idcard.js';
 import * as store from './store.js';
-import { vault, checks, clearToFilm, folderName, shootOf, shootName, shortDate, when, keepUntil, invite, log, now, idFacts, idChecked } from './records.js';
+import { vault, checks, clearToFilm, folderName, shootOf, shootName, shortDate, when, keepUntil, invite, log, now, idFacts, idChecked, formOf, formFor } from './records.js';
 import { producerSigns, releasePdf, pdfName } from './release.js';
-import { releaseView, ageView, idPhoto, signPad, allFields, formBody } from './form.js';
+import { releaseView, ageView, idPhoto, signPad, allFields } from './form.js';
 import { tabs } from './home.js';
 import { frame } from './edit.js';
 
@@ -35,10 +35,14 @@ function startHere() {
   if (!live.length) return !store.all('shoot').length && h('section', null, h('h2', null, 'Add people to a shoot'), h('p', { class: 'sub' }, 'Make a shoot first. Then you can add yourself and your co-stars to it.'), h('a', { class: 'btn', href: '#/' }, 'Go to Shoots'));
   return h('section', null, h('h2', null, 'Add people to a shoot'), h('ul', { class: 'plans' }, live.map(d => h('li', { class: 'plan' }, h('a', { href: `#/plan/${d.id}/at/clear` }, h('b', null, d.name), h('span', null, `${d.date ? shortDate(d.date) : 'No date yet'}. Nobody added yet.`)), h('a', { class: 'btn', 'aria-label': `Add people to ${d.name}`, href: `#/plan/${d.id}/at/clear` }, 'Add people')))));
 }
+// What goes on every release. It's kept with the locked records, because it includes your legal name.
+const usualFor = (doc, me) => { const last = !me && vault.records.filter(r => r.shoot === doc.id && !r.me).at(-1)?.answers, has = k => allFields(formOf(doc)).some(f => f.id === k); return Object.fromEntries(['place', 'pay', 'takedown'].filter(has).map(k => [k, last?.[k] || vault.usual[k] || ''])); };
+const remember = a => { for (const k of ['place', 'pay', 'takedown']) if (!vault.usual[k] && a[k]) vault.usual[k] = a[k]; };
 function formBox() {
-  const f = vault.form, points = f.parts.flatMap(p => p.items).filter(i => i.n).length;
-  return h('section', null, h('h2', null, 'Your release form'), h('p', { class: 'sub' }, `${f.title} is loaded, with ${plural(points, 'numbered point')}, signatures and an age record. Every shoot uses it, so you don’t need to import it again.`),
-    h('details', { class: 'fold' }, h('summary', null, 'Read the form'), h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. '))), formBody(f, {}, 'read'), h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text)))));
+  const f = formOf(), points = f.parts.flatMap(p => p.items).filter(i => i.n).length, ask = k => allFields(vault.form).find(x => x.id === k).label;
+  return h('section', null, h('h2', null, 'Your release form'), h('p', { class: 'sub' }, `${f.title} is loaded, with ${plural(points, 'numbered point')}, signatures and an age record. Every shoot gets it by itself, so you don’t need to import it again.`),
+    h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/form/main' }, 'Edit the form')),
+    h('details', { class: 'fold' }, h('summary', null, 'Your usual details'), h('div', { class: 'task' }, h('p', { class: 'sub' }, 'These are filled in on every new release. You can change them each time.'), field(ask('producer'), vault.me || '', v => { vault.me = v.trim() || null; }), field(ask('place'), vault.usual.place, v => { vault.usual.place = v; }), ...['pay', 'takedown'].map(k => field(ask(k), vault.usual[k], v => { vault.usual[k] = v; }, { rows: 3 })))));
 }
 
 export function recordsPage(render) {
@@ -74,11 +78,12 @@ export function clearBox(doc) {
       if (!vault.me) { const name = await ask({ title: 'Add yourself', text: 'You sign as performer first, then as producer.', field: 'Your legal name', action: 'Continue' }); if (!name) return; vault.me = name; }
       const own = vault.records.find(r => r.me), keep = own ? Object.fromEntries(['legal', 'dob', 'others', 'otherNames', 'idType', 'idIssuer', 'idNumber', 'idExpiry', 'front', 'back', 'scan'].map(k => [k, own[k]])) : {};
       try { for (const k of ['front', 'back']) if (typeof keep[k] === 'string') keep[k] = await locker.copyPhoto(keep[k], doc.id); } catch (e) { return toast(e.message); }
-      const r = invite(doc, { ...keep, me: true, invitee: 'You', answers: { producer: vault.me, performer: own?.legal || '', stage: own?.answers.stage || '' } });
+      const r = invite(doc, { ...keep, me: true, invitee: 'You', answers: { ...usualFor(doc, true), producer: vault.me, performer: own?.legal || '', stage: own?.answers.stage || '' } });
       if (own && idChecked(own)) r.checked = { ...own.checked, of: idFacts(r) };
       location.hash = '#/join/' + r.id;
     } }, 'Add yourself')),
     h('p', { class: 'sub' }, c.ok ? 'Everyone listed has a checked ID and a signed release. Add anyone else who will be on camera.' : why),
+    h('p', { class: 'sub' }, h('a', { href: '#/form/' + doc.id }, doc.form ? 'This shoot’s own release form' : 'Release form for this shoot')),
     h('div', { class: 'people' }, c.people.map(r => h('div', { class: 'person' }, h('div', { class: 'bar' }, h('h3', null, (r.legal || r.invitee) + (r.me ? ' (you)' : '')), r.sentAt || r.me ? h('a', { class: 'edit', href: r.sentAt ? '#/records/r/' + r.id : '#/join/' + r.id }, r.sentAt ? 'Open' : 'Your page') : h('button', { class: 'quiet', onclick: () => handOver(r) }, vault.demo ? 'Their page' : 'Hand over')),
       h('ul', null, checks(r).map(k => h('li', { class: k.ok ? null : 'todo' }, mark(k.ok), k.ok ? k.text : `${k.text}: ${k.fix[0].toLowerCase()}${k.fix.slice(1)}`))),
       ...[['no', 'Said no to'], ['talk', 'Wants to talk about']].map(([v, t]) => { const n = doc.shots.map((x, i) => r.shots[x.id] === v && i + 1).filter(Boolean); return n.length > 0 && h('p', { class: 'said' }, `${t} shot ${listText(n.map(String))}.`); })))),
@@ -88,15 +93,16 @@ export function clearBox(doc) {
 export function invitePage(id, render) {
   const doc = store.get(id);
   if (!doc || !vault.form || !vault.open) return null;
-  const o = { invitee: '', answers: { producer: vault.me || '', place: '', pay: '', takedown: '' } }, a = o.answers, label = k => allFields(vault.form).find(f => f.id === k).label;
+  const o = { invitee: '', answers: { producer: vault.me || '', ...usualFor(doc) } }, a = o.answers, label = k => allFields(formOf(doc)).find(f => f.id === k).label;
   return frame('Invite a co-star', `#/plan/${id}`, [note(),
     h('p', { class: 'sub' }, `For ${doc.name}, ${doc.date ? shortDate(doc.date) : 'no date set yet'}. ${vault.demo ? 'They get a private link to' : 'On this device, they'} read the shot list and release, sign, and add their ID.`),
     field('What should the page call them?', '', v => { o.invitee = v; }, { hint: 'A first name or stage name.' }),
-    ...['producer', 'place'].map(k => field(label(k), a[k], v => { a[k] = v; })), ...['pay', 'takedown'].map(k => field(label(k), a[k], v => { a[k] = v; }, { rows: 3, hint: 'They can suggest a change. You see it before you sign.' })),
+    ...['producer', 'place'].map(k => field(label(k), a[k], v => { a[k] = v; })), ...['pay', 'takedown'].filter(k => k in a).map(k => field(label(k), a[k], v => { a[k] = v; }, { rows: 3, hint: 'They can suggest a change. You see it before you sign.' })),
+    h('p', { class: 'sub' }, doc.form ? 'This shoot has its own version of the release.' : 'This shoot uses your main release form.', ' ', h('a', { href: '#/form/' + id }, 'See or change it')),
     h('button', { class: 'main', onclick: () => {
       if (!o.invitee.trim()) return toast('Add a name for the invitation.');
       if (!a.producer.trim()) return toast('Add your legal name as the producer.');
-      const r = invite(doc, { ...o, invitee: o.invitee.trim(), drafts: { pay: a.pay, takedown: a.takedown } }); vault.me ||= a.producer.trim();
+      const r = invite(doc, { ...o, invitee: o.invitee.trim(), drafts: Object.fromEntries(['pay', 'takedown'].filter(k => k in a).map(k => [k, a[k]])) }); vault.me ||= a.producer.trim(); remember(a);
       ask(vault.demo ? { title: 'Invitation ready', text: 'The live site gives you a link to text them. For now, you can walk through their page yourself.', action: 'See their page' } : { title: `Hand this device to ${r.invitee}?`, text: 'They fill in their details, read and sign the release, and photograph their ID. Your other records lock, and you need your passphrase to get back in.', action: 'Hand over' }).then(y => { if (y) handOver(r); else location.hash = '#/plan/' + id; });
     } }, 'Make invitation')]);
 }
@@ -105,7 +111,7 @@ export function recordPage(id, render) {
   const r = vault.records.find(x => x.id === id);
   if (!r || !vault.open) return null;
   const doc = shootOf(r), changed = Object.keys(r.drafts || {}).filter(k => (r.drafts[k] || '') !== (r.answers[k] || ''));
-  const label = k => allFields(vault.form).find(f => f.id === k).label, flagged = (doc?.shots || []).map((x, i) => [i + 1, x, r.shots[x.id]]).filter(x => x[2] === 'no' || x[2] === 'talk');
+  const form = formFor(r), label = k => allFields(form).find(f => f.id === k)?.label || k, flagged = (doc?.shots || []).map((x, i) => [i + 1, x, r.shots[x.id]]).filter(x => x[2] === 'no' || x[2] === 'talk');
   const locked = !!(r.signed && r.countersigned);
   const checkBox = () => {
     let image = null, seen = false;
@@ -113,7 +119,7 @@ export function recordPage(id, render) {
       h('dl', { class: 'rows' }, [['Legal name', r.legal], ['Date of birth', shortDate(r.dob)], ['ID', [r.idType, r.idIssuer].filter(Boolean).join(', ')], ['ID number', r.idNumber], ['Expires', shortDate(r.idExpiry)]].map(([a, b]) => h('div', null, h('dt', null, a), h('dd', null, b)))),
       r.scan && (differs(r).length ? h('div', { class: 'care' }, h('b', null, 'The barcode doesn’t match'), h('p', null, differs(r).join('. ') + '.')) : h('p', { class: 'sub' }, 'The barcode on the back matches these details. A barcode alone doesn’t prove an ID is real.')),
       h('label', { class: 'done' }, h('input', { type: 'checkbox', onchange: e => { seen = e.target.checked; } }), 'I looked at the original ID. The person, name, birth date and expiry date all match.'),
-      signPad(vault.form.age.signed, v => { image = v; }),
+      signPad(form.age.signed, v => { image = v; }),
       h('button', { class: 'main', onclick: () => {
         const bad = checks(r).slice(1, 3).find(c => !c.ok);
         if (bad) return toast(`${bad.fix}. This ID can’t be accepted.`);
@@ -124,7 +130,7 @@ export function recordPage(id, render) {
   const signBox = () => {
     let image = null, initials = '';
     return h('section', { class: 'task' }, h('h2', null, 'Sign the release'), h('p', { class: 'sub' }, 'Signing locks this version. Any later change needs a new version signed by both of you.'),
-      field(vault.form.sign.initials[1], '', v => { initials = v; }, { class: 'short' }), signPad(vault.form.sign.producer, v => { image = v; }),
+      field(form.sign.initials[1], '', v => { initials = v; }, { class: 'short' }), signPad(form.sign.producer, v => { image = v; }),
       h('button', { class: 'main', onclick: async () => {
         if (!initials.trim() || !image) return toast('Add your initials and signature first.');
         try { await producerSigns(r, { image, initials: initials.trim() }); render(); toast('Release signed and locked'); } catch (e) { toast(e.message); }

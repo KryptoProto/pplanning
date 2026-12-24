@@ -1,22 +1,22 @@
 // Locks a signed release and turns it into a PDF. What both people signed is kept word for word, so later edits can't reach it.
-import { vault, now, log, shortDate, when } from './records.js';
+import { vault, formFor, now, log, shortDate, when } from './records.js';
 import { Pdf, plain } from './pdf.js';
 
 const hash = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const sorted = v => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v;
-const wording = r => JSON.stringify(sorted({ version: r.version, form: r.form || vault.form, answers: r.answers }));
+const wording = r => JSON.stringify(sorted({ version: r.version, form: formFor(r), answers: r.answers }));
 
 export async function performerSigns(r, sig) {
-  r.form = structuredClone(vault.form);
+  r.form = structuredClone(formFor(r));
   r.signed = { ...sig, at: now(), hash: await hash(wording(r)) };
 }
 export async function producerSigns(r, sig) {
   if (r.signed.hash && r.signed.hash !== await hash(wording(r))) throw new Error('Something in this release changed after they signed, so it can’t be locked. Start a new version.');
-  const countersigned = { ...sig, at: now() }, content = JSON.stringify(sorted({ version: r.version, form: r.form || vault.form, answers: r.answers, signed: r.signed, countersigned }));
+  const countersigned = { ...sig, at: now() }, content = JSON.stringify(sorted({ version: r.version, form: formFor(r), answers: r.answers, signed: r.signed, countersigned }));
   r.locked = { content, hash: await hash(content) }; r.countersigned = countersigned;
   log(r, `Release version ${r.version} signed by both and locked. Fingerprint ${r.locked.hash.slice(0, 12)}`);
 }
-export const content = r => r.locked ? JSON.parse(r.locked.content) : { version: r.version, form: r.form || vault.form, answers: r.answers, signed: r.signed, countersigned: r.countersigned };
+export const content = r => r.locked ? JSON.parse(r.locked.content) : { version: r.version, form: formFor(r), answers: r.answers, signed: r.signed, countersigned: r.countersigned };
 
 const zone = t => t ? `${when(t)} ${new Date(t).toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').at(-1)}` : '';
 async function put(pdf, f, a, indent, no = '') {
@@ -54,7 +54,8 @@ export async function releasePdf(r, { age = false, locked = r.locked, photos = [
   if (locked && locked.hash !== await hash(locked.content)) throw new Error('This release no longer matches its fingerprint, so no PDF was made.');
   const c = locked ? JSON.parse(locked.content) : content(r), f = c.form, done = !!(c.signed && c.countersigned);
   const pdf = new Pdf({ title: f.title, band: vault.practice ? 'PRACTICE COPY WITH MADE-UP DETAILS, NOT A REAL RELEASE' : done ? '' : 'NOT SIGNED BY BOTH YET', foot: `Version ${c.version}${locked ? `. Fingerprint ${locked.hash.slice(0, 16)}` : ''}` });
-  await pdf.text(f.title, { size: 21, bold: true, after: 3 }); await pdf.text(f.notes.join('. ') + '.', { grey: .35, after: 10 });
+  await pdf.text(f.title, { size: 21, bold: true, after: 3 }); await pdf.text(f.notes.join('. ') + '.', { grey: .35, after: f.shoot ? 5 : 10 });
+  if (f.shoot) await pdf.text(`Shoot: ${f.shoot}`, { bold: true, after: 10 });
   for (const p of f.parts) {
     if (p.title) { pdf.space(6); await pdf.text(p.title, { size: 14, bold: true, after: 6, keep: 40 }); }
     for (const i of p.items) {

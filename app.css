@@ -126,3 +126,5 @@ nav :focus-visible{outline-color:var(--on);outline-offset:-4px}.track i{backgrou
 .task .rows{margin:0}.task .rows dt{color:var(--dim)}
 .sheet .done{color:#14161d;background:#e6eaf1}
 .task+h2{margin-top:44px}
+.rowbody.off>a,.rowbody.off .field{opacity:.6}.fixed{margin:0;white-space:nowrap}.rowbody .done{min-height:44px;flex:none}.point-edit{display:grid;gap:12px;flex:1}.point-edit .bar b{flex:1}
+.fixed{padding-right:12px}.care+h2{margin-top:32px}

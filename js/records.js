@@ -1,10 +1,12 @@
 // Records while they are unlocked. They live in memory only, and locker.js keeps the encrypted copy.
 import { uid } from './ui.js';
 import * as store from './store.js';
+import { inUse } from './formparts.js';
 
-let given = null;
-export const vault = { open: false, demo: false, handed: null, records: [], me: null, get practice() { return this.demo; }, get form() { return given || store.get('library')?.form || null; } };
-export const loadForm = f => { given = f; };
+export const vault = { open: false, demo: false, handed: null, records: [], me: null, get practice() { return this.demo; }, get form() { return store.get('library')?.form || null; }, usual: {} };
+// A shoot uses the main form unless it was given its own. Once someone signs, their copy never changes.
+export const formOf = doc => inUse(doc?.form || vault.form);
+export const formFor = r => r.form || { ...formOf(shootOf(r)), shoot: shootName(r) };
 export const now = () => new Date().toISOString();
 export const when = t => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 export const shortDate = d => { if (!d) return 'No date'; const [y, m, n] = d.split('-').map(Number); return new Date(y, m - 1, n).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).replace(',', ''); };
