@@ -1,0 +1,53 @@
+import { toast } from './ui.js';
+import * as store from './store.js';
+import { home, driveBox } from './home.js';
+import * as drive from './drive.js';
+import { plan, jump } from './plan.js';
+import { shotPage } from './shot.js';
+import * as edit from './edit.js';
+import { recordsPage, recordPage, invitePage } from './vault.js';
+import { footagePage, watchPage } from './footage.js';
+import { joinPage } from './join.js';
+import { vault } from './records.js';
+import { libraryPage, lookPage, gearPage, roomPage } from './library.js';
+
+const app = document.getElementById('app');
+function view() {
+  const [area, id, part, sub] = location.hash.replace(/^#\/?/, '').split('/');
+  if (area === 'library') return (id === 'look' && lookPage(part, render)) || (id === 'gear' && gearPage(part, render)) || (id === 'room' && roomPage()) || libraryPage(render);
+  if (vault.form && area === 'join') return joinPage(id, render);
+  if (vault.form && area === 'footage') return footagePage(id, render) || recordsPage(render);
+  if (vault.form && area === 'watch') return watchPage(id, part, render) || recordsPage(render);
+  if (vault.form && area === 'records') return (id === 'r' && recordPage(part, render)) || (id === 'invite' && invitePage(part, render)) || recordsPage(render);
+  const doc = area === 'plan' && store.get(id);
+  if (!doc) return home(render);
+  if (part === 'details') return edit.details(doc);
+  if (part === 'schedule') return edit.schedule(doc, render);
+  if (part === 'sections') return edit.sections(doc, render);
+  if (part === 'shots') return edit.shots(doc, render);
+  if (part === 'section') { const x = doc.sections.find(s => s.id === sub); if (x) return edit.section(doc, x, render); }
+  if (part === 'shot') { const x = doc.shots.find(s => s.id === sub); if (x) return shotPage(doc, x, render); }
+  return plan(doc, render);
+}
+function render() {
+  app.replaceChildren(...view());
+  document.title = (app.querySelector('h1')?.textContent || 'Shoots') + ' | Shoot planner';
+  const m = location.hash.match(/\/at\/([^/]+)$/);
+  if (m) jump(m[1], 'instant');
+}
+addEventListener('hashchange', () => { scrollTo({ top: 0, behavior: 'instant' }); render(); });
+
+await store.open();
+render();
+drive.start(render, () => document.getElementById('drive')?.replaceChildren(...driveBox().filter(Boolean)));
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const policy = globalThis.trustedTypes?.createPolicy('planner-sw', { createScriptURL: u => { if (u !== 'sw.js') throw new TypeError(u); return u; } });
+  let asked = false;
+  const offer = w => toast('A new version is ready.', 'Update', () => { asked = true; store.flush().then(() => w.postMessage('update')); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) location.reload(); });
+  navigator.serviceWorker.register(policy ? policy.createScriptURL('sw.js') : 'sw.js').then(r => {
+    if (r.waiting && navigator.serviceWorker.controller) offer(r.waiting);
+    r.addEventListener('updatefound', () => r.installing?.addEventListener('statechange', e => { if (e.target.state === 'installed' && navigator.serviceWorker.controller) offer(e.target); }));
+  }).catch(() => {});
+}

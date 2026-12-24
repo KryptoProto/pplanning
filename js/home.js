@@ -1,0 +1,102 @@
+import { h, longDate, today, plural, ask, menu, toast, pickFile, saveFile } from './ui.js';
+import { vault } from './records.js';
+import * as drive from './drive.js';
+import * as store from './store.js';
+import { missing, copyPlan, newPlan, importFile, exportFile, backupFile } from './model.js';
+
+export const tabs = here => h('nav', { 'aria-label': 'Main' }, h('div', null,
+  [['#/', 'Shoots'], ['#/library', 'Gear and looks'], ...(vault.form ? [['#/records', 'Records']] : [])].map(([to, t]) => h('a', { href: to, 'aria-current': to === here ? 'page' : null }, t))));
+
+async function start(from) {
+  const name = await ask({ title: 'New shoot', field: 'Shoot name', action: 'Create shoot', value: from.name.replace(/\s*template$/i, '') });
+  if (!name) return;
+  const d = copyPlan(from, 'shoot', name);
+  store.save(d);
+  location.hash = `#/plan/${d.id}/details`;
+}
+async function blank(kind) {
+  const name = await ask({ title: kind === 'shoot' ? 'New blank shoot' : 'New template', field: 'Name', action: 'Create' });
+  if (!name) return;
+  const d = newPlan(kind, name);
+  store.save(d);
+  location.hash = `#/plan/${d.id}`;
+}
+async function bring(render) {
+  const f = await pickFile('.json,application/json');
+  if (!f) return;
+  try { const p = importFile(await f.text()); render(); toast(p.length ? `Imported ${plural(p.length, 'plan')}` : 'You already have everything in that file.'); }
+  catch (e) { toast(e.message); }
+}
+export function planMenu(doc, render) {
+  const again = () => { location.hash = '#/'; render(); };
+  return menu(`More for ${doc.name}`, [
+    ['Edit name and date', () => { location.hash = `#/plan/${doc.id}/details`; }],
+    ['Duplicate', () => { const d = copyPlan(doc, doc.kind, doc.name + ' copy'); store.save(d); again(); toast(`Created ${d.name}`); }],
+    doc.kind === 'shoot' && ['Save as template', () => { const d = copyPlan(doc, 'template', doc.name + ' template'); store.save(d); again(); toast(`Created ${d.name}`); }],
+    ['Export file', () => saveFile(doc.name.replace(/[^\w -]/g, '') + '.json', exportFile(doc))],
+    [doc.archived ? 'Move out of archive' : 'Archive', () => {
+      const flip = () => { doc.archived = !doc.archived; store.save(doc); again(); };
+      flip(); toast(doc.archived ? 'Archived' : 'Back in your list', 'Undo', flip);
+    }],
+    doc.archived && ['Delete for good', async () => {
+      if (await ask({ title: `Delete ${doc.name}?`, text: 'This removes it from this device and cannot be undone.', action: 'Delete', danger: true })) { await store.remove(doc.id); again(); toast('Deleted'); }
+    }],
+  ]);
+}
+
+export function driveBox() {
+  const { phase, text } = drive.status, n = drive.waiting(), left = n ? `${plural(n, 'change')} waiting on this device.` : '';
+  const at = drive.lastSaved() && new Date(drive.lastSaved()).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const say = !drive.linked() ? 'Not connected. Your plans are only on this device.' : { busy: 'Saving to Google Drive.', ok: n ? left : `Everything is saved to Google Drive. Last checked ${at}.`, offline: `You’re offline. ${left || 'Nothing is waiting.'} Saving starts again when you reconnect.`, signin: `Google signs you out after about an hour. Sign in again to save. ${left}`, error: `${text} ${left}` }[phase];
+  return [h('h2', null, 'Google Drive'), h('p', { class: phase === 'error' ? 'care' : 'sub', role: 'status' }, say), drive.linked() && h('p', { class: 'sub' }, drive.account()),
+    h('div', { class: 'row' }, phase === 'signin' ? h('button', { class: 'main', onclick: drive.signIn }, drive.linked() ? 'Sign in again' : 'Connect Google Drive') : h('button', { class: 'quiet', disabled: phase === 'busy', onclick: () => drive.sync() }, 'Save now'),
+      drive.linked() && h('button', { class: 'quiet', onclick: async () => { if (await ask({ title: 'Disconnect this device?', text: 'Plans stay on this device and in your Google Drive. They stop updating each other.', action: 'Disconnect' })) drive.disconnect(); } }, 'Disconnect'))];
+}
+async function backUp(render) {
+  if (!await saveFile(`planner-backup-${today()}.json`, backupFile())) return;
+  store.save({ ...store.get('last-backup'), id: 'last-backup', kind: 'device', at: today() });
+  render();
+}
+const progress = d => d.shots.length ? `${d.shots.filter(x => x.done).length} of ${d.shots.length} filmed` : 'No shots yet';
+function gaps(d) {
+  const m = missing(d);
+  if (!m.length) return h('p', { class: 'gap-ok' }, 'Nothing missing from the plan.');
+  return h('div', { class: 'gaps' }, h('b', null, 'Still missing'), h('ul', null, m.slice(0, 4).map(x =>
+    h('li', null, h('a', { href: `#/plan/${d.id}/${x.jump ? 'at/' + x.jump : x.to}` }, x.text))), m.length > 4 && h('li', null, `And ${m.length - 4} more`)));
+}
+export function home(render) {
+  const shoots = store.all('shoot'), t = today();
+  const live = shoots.filter(d => !d.archived).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.created.localeCompare(b.created));
+  const next = live.find(d => d.date >= t) || live.find(d => !d.date) || live.at(-1);
+  const rest = live.filter(d => d !== next), old = [...shoots, ...store.all('template')].filter(d => d.archived), temps = store.all('template').filter(d => !d.archived);
+  const row = d => h('li', { class: 'plan' }, h('a', { href: `#/plan/${d.id}` }, h('b', null, d.name),
+    h('span', null, d.kind === 'template' ? plural(d.shots.length, 'shot') : `${d.date ? longDate(d.date) : 'No date'}, ${progress(d).toLowerCase()}`)), planMenu(d, render));
+  const nextShot = next?.shots.find(x => !x.done);
+
+  return [
+    h('header', { class: 'band top' }, next ? [
+      h('div', { class: 'bar' }, h('p', { class: 'when' }, next.date ? longDate(next.date) : 'No date yet'), planMenu(next, render)),
+      h('h1', null, h('a', { href: `#/plan/${next.id}` }, next.name)),
+      h('p', null, progress(next)),
+      gaps(next),
+      h('div', { class: 'row' }, h('a', { class: 'btn dark', href: `#/plan/${next.id}` }, 'Open plan'),
+        nextShot && next.shots.some(x => x.done) && h('a', { class: 'btn line', href: `#/plan/${next.id}/at/${nextShot.id}` }, `Go to shot ${next.shots.indexOf(nextShot) + 1}`)),
+    ] : [
+      h('h1', null, 'Plan your first shoot'),
+      h('p', null, temps.length ? 'Start one from a template below.' : 'Import your template file, or start with an empty plan.'),
+      !temps.length && h('div', { class: 'row' }, h('button', { class: 'btn dark', onclick: () => bring(render) }, 'Import file'), h('button', { class: 'btn line', onclick: () => blank('shoot') }, 'Start empty')),
+    ]),
+    tabs('#/'),
+    h('main', { class: 'band' },
+      !store.kept && h('p', { class: 'care' }, 'This browser is not letting the planner save. Changes last until you close the page.'),
+      rest.length > 0 && h('section', null, h('h2', null, 'Other shoots'), h('ul', { class: 'plans' }, rest.map(row))),
+      h('section', null, h('h2', null, 'Templates'),
+        temps.length ? h('ul', { class: 'plans' }, temps.map(d => h('li', { class: 'plan' }, h('a', { href: `#/plan/${d.id}` }, h('b', null, d.name), h('span', null, plural(d.shots.length, 'shot'))),
+          h('button', { class: 'main', onclick: () => start(d) }, 'New shoot'), planMenu(d, render)))) : h('p', { class: 'sub' }, 'No templates yet.'),
+        h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: () => bring(render) }, 'Import file'), h('button', { class: 'quiet', onclick: () => blank('shoot') }, 'Empty shoot'), h('button', { class: 'quiet', onclick: () => blank('template') }, 'Empty template'))),
+      drive.ready && h('section', { id: 'drive' }, driveBox()),
+      h('section', null, h('h2', null, 'Backup'), h('p', { class: 'sub' }, `One file with every plan, template, light and look. ${store.get('last-backup') ? `Last made ${longDate(store.get('last-backup').at)}.` : 'You haven’t made one on this device yet.'} Keep a copy outside Google, such as on your computer. To restore it, use Import file.${vault.form ? ' Records and footage are not in this file.' : ''}`),
+        h('button', { class: 'quiet', onclick: () => backUp(render) }, 'Back up all plans')),
+      old.length > 0 && h('details', { class: 'fold' }, h('summary', null, `Archive (${old.length})`), h('ul', { class: 'plans' }, old.map(row)))),
+  ];
+}
