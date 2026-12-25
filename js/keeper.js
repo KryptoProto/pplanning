@@ -44,9 +44,9 @@ export async function forget(all) { if (has()) try { await signed('/forget', { a
 export async function begin(hint) {
   const verifier = random(32), state = random(24), challenge = to64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   localStorage.setItem(ASKED, JSON.stringify({ verifier, state, at: Date.now() }));
-  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, redirect_uri: BACK, response_type: 'code', scope: SCOPE, access_type: 'offline', prompt: 'consent', state, code_challenge: challenge, code_challenge_method: 'S256', ...(hint && { login_hint: hint }) });
+  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, redirect_uri: BACK, response_type: 'code', scope: SCOPE, access_type: 'offline', prompt: hint ? 'consent' : 'select_account consent', state, code_challenge: challenge, code_challenge_method: 'S256', ...(hint && { login_hint: hint }) });
 }
-const WHY = { account: 'That Google account can’t use this planner. Try again with the owner’s account.', scope: 'The planner needs the Google Drive box ticked to save your plans. Try again and tick it.', ended: 'That sign-in took too long. Try again.', setup: 'The sign-in helper isn’t set up yet.', busy: 'Too many tries at once. Wait a minute, then try again.' };
+const WHY = { owner: 'The owner’s email isn’t set correctly in the sign-in helper’s settings. Enter it there again, then try again.', account: 'That Google account can’t use this planner. Try again with the owner’s account.', scope: 'The planner needs the Google Drive box ticked to save your plans. Try again and tick it.', ended: 'That sign-in took too long. Try again.', setup: 'The sign-in helper isn’t set up yet.', busy: 'Too many tries at once. Wait a minute, then try again.' };
 export async function finish(params) {
   let asked = null;
   try { asked = JSON.parse(localStorage.getItem(ASKED)); localStorage.removeItem(ASKED); } catch { /* Treated as not asked. */ }
@@ -55,7 +55,7 @@ export async function finish(params) {
   const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
   let r;
   try { r = await talk('/signin', { code: params.get('code'), verifier: asked.verifier, key: to64(await crypto.subtle.exportKey('raw', pair.publicKey)) }); } catch { throw new Error('The connection dropped before sign-in finished. Try again.'); }
-  if (!r.ok) throw new Error(WHY[r.why] || 'Google did not finish signing you in. Try again.');
+  if (!r.ok) throw new Error(r.why === 'account' && r.who ? `You chose ${r.who}, but the planner is set up for a different account. Try again with the owner’s account.` : WHY[r.why] || 'Google did not finish signing you in. Try again.');
   await req((await box('readwrite')).put({ device: r.device, key: pair.privateKey }, 'device'));
   localStorage.setItem(FLAG, '1'); own(); keep(r);
 }

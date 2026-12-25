@@ -4,15 +4,16 @@ import { begin, finish } from './keeper.js';
 const go = document.getElementById('go'), said = document.getElementById('said'), back = document.getElementById('back');
 const home = './' + (sessionStorage.getItem('planner-back') || '');
 back.href = home;
+let hint = sessionStorage.getItem('planner-account');
 const say = t => { said.textContent = t; }, params = new URLSearchParams(location.search);
 
 go.addEventListener('click', async () => {
   go.disabled = true; say('');
-  try { await begin(sessionStorage.getItem('planner-account')); } catch { go.disabled = false; say('This browser blocked the sign-in. Turn off private browsing, then try again.'); }
+  try { await begin(hint); } catch { go.disabled = false; say('This browser blocked the sign-in. Turn off private browsing, then try again.'); }
 });
 addEventListener('pageshow', e => { if (e.persisted) go.disabled = false; });
 if (params.has('code') || params.has('error')) {
   history.replaceState(null, '', 'signin.html');
   say('Finishing your sign-in.');
-  try { await finish(params); location.replace(home); } catch (e) { say(e.message); go.textContent = 'Try again'; go.disabled = false; }
+  try { await finish(params); location.replace(home); } catch (e) { hint = null; say(e.message); go.textContent = 'Try again'; go.disabled = false; }
 } else go.disabled = false;

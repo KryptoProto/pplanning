@@ -6,7 +6,14 @@ const SCOPE = 'https://www.googleapis.com/auth/drive.file', MOST = 12, SKEW = 5 
 const te = new TextEncoder();
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const un64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-class No extends Error { constructor(status, why) { super(why); this.status = status; this.why = why; } }
+class No extends Error { constructor(status, why, who) { super(why); this.status = status; this.why = why; this.who = who; } }
+// The same address can be typed more than one way: capitals, spaces, quotes, and in Gmail dots or a +label.
+const tidy = s => {
+  const all = (s || '').normalize('NFKC').replace(/[\u200b-\u200f\u2060\ufeff]/g, '').toLowerCase().replace('mailto:', '').match(/[^\s"'<>“”‘’`,;:=()@]+@[^\s"'<>“”‘’`,;:=()@]+/g);
+  if (all?.length !== 1) return '';
+  const [name, host] = all[0].split('@');
+  return ['gmail.com', 'googlemail.com'].includes(host) ? name.split('+')[0].replaceAll('.', '') + '@gmail.com' : name + '@' + host;
+};
 
 export class Keeper extends DurableObject {
   #sql = this.ctx.storage.sql;
@@ -44,7 +51,11 @@ export class Keeper extends DurableObject {
     try { const r = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(permissionId,emailAddress)', { headers: { Authorization: 'Bearer ' + j.access_token }, signal: AbortSignal.timeout(20e3) }); if (!r.ok) throw 0; u = (await r.json()).user; } catch { throw new No(503, 'google'); }
     const had = this.#sql.exec('SELECT account FROM held').toArray()[0]?.account;
     // Only the owner's own Google account is ever kept.
-    if (!u?.permissionId || (u.emailAddress || '').toLowerCase() !== this.env.OWNER_EMAIL.trim().toLowerCase()) { await this.#revoke(j.refresh_token); throw new No(403, 'account'); }
+    const owner = tidy(this.env.OWNER_EMAIL), who = tidy(u?.emailAddress);
+    if (!u?.permissionId || !owner || !who || who !== owner) {
+      await this.#revoke(j.refresh_token);
+      throw !owner ? new No(500, 'owner') : !u?.permissionId || !who ? new No(503, 'google') : new No(403, 'account', u.emailAddress); // Only the person who just signed in sees this address.
+    }
     const iv = crypto.getRandomValues(new Uint8Array(12)), locked = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.#lock(), te.encode(j.refresh_token)), held = new Uint8Array(12 + locked.byteLength);
     held.set(iv); held.set(new Uint8Array(locked), 12);
     const id = b64(crypto.getRandomValues(new Uint8Array(16)));
@@ -89,7 +100,7 @@ export class Keeper extends DurableObject {
       if (path === '/forget') return await this.#forget(o.all === true, o.device);
       if (this.#live && this.#live.until - Date.now() > 10 * 60e3 && !o.again) return this.#code();
       return await (this.#busy ||= this.#renew().finally(() => { this.#busy = null; }));
-    } catch (e) { return { bad: e.status || 500, why: e.why || 'error', now: Date.now() }; }
+    } catch (e) { return { bad: e.status || 500, why: e.why || 'error', who: e.who, now: Date.now() }; }
   }
 }
 
@@ -108,6 +119,6 @@ export default {
     if (!env.GOOGLE_SECRET || !env.OWNER_EMAIL) return say(500, { why: 'setup' });
     let o;
     try { o = JSON.parse(await request.text()); if (!o || !right(path, o)) throw 0; } catch { return say(400, { why: 'error' }); }
-    try { const r = await env.KEEPER.getByName('owner').ask(path, o); return r.bad ? say(r.bad, { why: r.why, now: r.now }) : say(200, r); } catch { return say(503, { why: 'google' }); }
+    try { const r = await env.KEEPER.getByName('owner').ask(path, o); return r.bad ? say(r.bad, { why: r.why, who: r.who, now: r.now }) : say(200, r); } catch { return say(503, { why: 'google' }); }
   }
 };
