@@ -36,7 +36,7 @@ async function signed(path, more) {
     throw new Trouble('The sign-in helper isn’t working right now. Your changes are safe on this device.');
   }
 }
-async function drop() { try { localStorage.removeItem(FLAG); await req((await box('readwrite')).delete('device')); } catch { /* Nothing was kept. */ } }
+async function drop() { try { sessionStorage.removeItem('planner-token'); localStorage.removeItem(FLAG); await req((await box('readwrite')).delete('device')); } catch { /* Nothing was kept. */ } }
 
 export const renew = again => busy ||= signed('/token', { again: !!again }).then(keep).finally(() => { busy = null; });
 // Asks the helper which video files are in an X post.

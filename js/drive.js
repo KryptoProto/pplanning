@@ -399,6 +399,8 @@ export function sync() {
 export function start(onApplied, onStatus) {
   if (!ready) return;
   applied = onApplied; watching = onStatus;
+  // A code left over from the earlier hourly sign-in would say connected while videos and the lasting sign-in still need a new one.
+  if (!keeper.has()) sessionStorage.removeItem('planner-token');
   photos.clipSource(getClip);
   const heard = () => { clearTimeout(timer); timer = setTimeout(sync, 3000); if (status.phase === 'ok') say('ok'); };
   store.listen(heard); locker.listen(null, heard);
