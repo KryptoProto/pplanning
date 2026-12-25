@@ -18,6 +18,7 @@ import { cleanForm } from './model.js';
 import { formPage } from './formedit.js';
 import * as links from './links.js';
 import * as update from './update.js';
+import { carryOn } from './xvideo.js';
 import { own, owned } from './keeper.js';
 import { privatePage } from './private.js';
 import { libraryPage, lookPage, gearPage, roomPage } from './library.js';
@@ -88,6 +89,7 @@ await locker.open();
 if (drive.ready && !owned()) { if (store.any() || locker.made() || locker.damaged()) own(); else { shut = true; await privatePage(app); shut = false; } }
 await photos.open([...store.all('shoot'), ...store.all('template')]);
 render();
+carryOn(render);
 drive.start(arrived, () => { document.getElementById('drive')?.replaceChildren(...driveBox().filter(Boolean)); if (document.getElementById('looking')) render(); });
 store.otherTab(render);
 links.start(() => { if (location.hash.startsWith('#/records/link/') || location.hash.startsWith('#/plan/')) render(); else arrived(); });

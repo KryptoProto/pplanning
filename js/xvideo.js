@@ -2,7 +2,8 @@
 import { h, toast, uid } from './ui.js';
 import * as store from './store.js';
 import * as photos from './photos.js';
-import { has, lookUp } from './keeper.js';
+import { has, lookUp, Ended } from './keeper.js';
+import { signIn } from './drive.js';
 
 export const postId = u => /^https:\/\/(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/(?:i\/web|i|\w{1,20})\/status(?:es)?\/(\d{1,19})(?!\d)/i.exec(u || '')?.[1] || '';
 const NONE = 'That post has no video, so only its link is saved.';
@@ -14,7 +15,20 @@ const WHY = {
 };
 const SOURCE = 'X didn’t answer properly. Try again in a minute.', CUT = 'The video didn’t finish downloading. Check your connection and keep the planner open, then try again.';
 const jobs = new Map(), said = new Map(), empty = new Set(); // By reference. Nothing here outlasts the page.
+const NEXT = 'planner-videos', SIGN = 'Sign in to Google Drive to save this video. You stay signed in on this device.';
 let line = Promise.resolve();
+// Signing in leaves the page, so the videos waiting for it are remembered and carry on afterwards.
+function signFor(docId) {
+  try { sessionStorage.setItem(NEXT, JSON.stringify([docId, [...said].filter(([, s]) => s.sign).map(([id]) => id)])); } catch { /* The button is still there afterwards. */ }
+  signIn();
+}
+export function carryOn(redraw) {
+  let next = null;
+  try { next = JSON.parse(sessionStorage.getItem(NEXT)); sessionStorage.removeItem(NEXT); } catch { /* Nothing was waiting. */ }
+  if (!next || !has()) return;
+  for (const r of store.get(next[0])?.refs || []) if (next[1].includes(r.id)) start(next[0], r, redraw);
+  redraw();
+}
 
 const fromX = u => { try { const { protocol, hostname } = new URL(u); return protocol === 'https:' && hostname === 'video.twimg.com'; } catch { return false; } };
 // The sharpest file that fits, going by its bitrate and length. The real size is checked before it downloads.
@@ -53,7 +67,7 @@ function saved(id) {
 async function find(id, job) {
   const have = saved(id);
   if (have) return have;
-  if (!has()) throw new Error('Sign in to Google Drive on the Shoots page first. That sign-in is also used to find videos.');
+  if (!has()) throw new Ended();
   job.say('Finding the video.');
   const { post, none } = await lookUp(id);
   if (!post) throw new Error(WHY[none] || SOURCE);
@@ -86,14 +100,14 @@ export function start(docId, r, redraw) {
   const note = h('p', { class: 'sub', role: 'status' }, 'Waiting for the video before it.'), job = { note, stop: new AbortController(), say: t => { if (note.textContent !== t) note.textContent = t; } };
   jobs.set(r.id, job); said.delete(r.id);
   line = line.then(async () => {
-    let end;
+    let end, sign = false;
     try {
       if (job.stop.signal.aborted) return;
       const got = await find(id, job);
       if (!job.stop.signal.aborted && attach(docId, r.id, got)) end = got.length > 1 ? `${got.length} videos saved` : 'Video saved';
-    } catch (e) { if (!job.stop.signal.aborted) { end = e.message; said.set(r.id, end); } } finally { jobs.delete(r.id); }
+    } catch (e) { if (!job.stop.signal.aborted) { sign = e instanceof Ended; end = sign ? SIGN : e.message; said.set(r.id, { text: end, sign }); } } finally { jobs.delete(r.id); }
     if (!end) return;
-    toast(end);
+    if (sign) toast('Sign in to Google Drive to save this video.', 'Sign in', () => signFor(docId)); else toast(end);
     // Someone who is typing or looking at something keeps their place. The page catches up when they leave the box.
     const busy = document.activeElement?.matches('input:not([type=checkbox]),textarea,select') && document.activeElement;
     if (busy) busy.addEventListener('blur', () => setTimeout(redraw, 200), { once: true }); else if (!document.querySelector('dialog[open]')) redraw();
@@ -105,5 +119,7 @@ export function videoBox(docId, r, redraw) {
   const id = postId(r.url);
   if (!id || r.clip) return null;
   if (jobs.has(r.id)) return jobs.get(r.id).note;
-  return [said.has(r.id) && h('p', { class: 'sub' }, said.get(r.id)), !empty.has(id) && h('button', { type: 'button', class: 'quiet', onclick: () => { start(docId, r, redraw); redraw(); } }, 'Save the video')];
+  const s = said.get(r.id);
+  if (s?.sign && !has()) return [h('p', { class: 'sub' }, s.text), h('button', { type: 'button', class: 'main', onclick: () => signFor(docId) }, 'Sign in')];
+  return [s && !s.sign && h('p', { class: 'sub' }, s.text), !empty.has(id) && h('button', { type: 'button', class: 'quiet', onclick: () => { start(docId, r, redraw); redraw(); } }, 'Save the video')];
 }

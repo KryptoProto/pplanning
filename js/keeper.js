@@ -40,7 +40,7 @@ async function drop() { try { localStorage.removeItem(FLAG); await req((await bo
 
 export const renew = again => busy ||= signed('/token', { again: !!again }).then(keep).finally(() => { busy = null; });
 // Asks the helper which video files are in an X post.
-export const lookUp = id => signed('/post', { id }).catch(e => { throw e instanceof Ended ? new Error('Sign in to Google Drive again on the Shoots page first.') : e instanceof Away ? new Error('The planner couldn’t look up that post. Check your connection, then try again.') : new Error('The planner couldn’t look up that post. Try again in a minute.'); });
+export const lookUp = id => signed('/post', { id }).catch(e => { throw e instanceof Ended ? e : e instanceof Away ? new Error('The planner couldn’t look up that post. Check your connection, then try again.') : new Error('The planner couldn’t look up that post. Try again in a minute.'); });
 export async function forget(all) { if (has()) try { await signed('/forget', { all }); } catch (e) { if (all) throw e; } await drop(); }
 
 export async function begin(hint) {
