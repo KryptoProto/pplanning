@@ -27,7 +27,7 @@ Encrypted records use Argon2id and SHA-256 from [noble-hashes](https://github.co
 
 ## Staying signed in to Google Drive
 
-- `worker/signin/` is a small Cloudflare Worker that keeps Google's refresh token, encrypted, and gives signed-in devices short-lived access tokens. It accepts one Google account, set in the `OWNER_EMAIL` secret. The Google client secret goes in the `GOOGLE_SECRET` secret. Neither belongs in this repo.
+- `worker/signin/` is a small Cloudflare Worker that keeps Google's refresh token, encrypted, and gives signed-in devices short-lived access tokens. It accepts one Google account, set in the `OWNER_EMAIL` secret. The Google client secret goes in the `GOOGLE_SECRET` secret. Neither belongs in this repo. It also finds the videos in X posts for references, through the `x-lookup` Worker in the same account.
 - Sign-in uses the authorization code flow with PKCE. Add `https://your-address/signin.html` as an authorized redirect URI in Google Cloud.
 - Each device signs its requests with a P-256 key that the browser won't export. Disconnecting the last device, or all of them, revokes access at Google.
 - New visitors see a page saying the site is private. That is for tidiness only. Nothing private is in this repo or on the site.

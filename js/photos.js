@@ -97,7 +97,7 @@ async function keep(pic) {
 }
 
 // Screen recordings keep their picture as it is. The parts of the file that can hold a location or device details are blanked.
-const BIGGEST = 300 * 2 ** 20, HIDE = new Set(['udta', 'meta', 'uuid']);
+export const BIGGEST = 300 * 2 ** 20, HIDE = new Set(['udta', 'meta', 'uuid']);
 const word = (v, i) => String.fromCharCode(v.getUint8(i), v.getUint8(i + 1), v.getUint8(i + 2), v.getUint8(i + 3));
 const broken = () => new Error('That recording is damaged or in a format the planner can’t check.');
 function blank(b, v, at, end, head) { for (const [i, c] of [...'free'].entries()) v.setUint8(at + 4 + i, c.charCodeAt()); b.fill(0, at + head, end); }
@@ -171,18 +171,18 @@ export function player(r) {
   const spot = h('div', { class: 'player' });
   const show = async () => {
     const b = await clip(r.clip);
-    if (b) { if (!urls.has(r.clip)) urls.set(r.clip, URL.createObjectURL(b)); const still = r.photo && await read(r.photo); if (still && !urls.has(r.photo)) urls.set(r.photo, URL.createObjectURL(new Blob([still], { type: 'image/jpeg' }))); return spot.replaceChildren(h('video', { poster: still ? urls.get(r.photo) : null, controls: true, playsinline: true, preload: 'metadata', src: urls.get(r.clip), 'aria-label': r.title || 'Screen recording' })); }
+    if (b) { if (!urls.has(r.clip)) urls.set(r.clip, URL.createObjectURL(b)); const still = r.photo && await read(r.photo); if (still && !urls.has(r.photo)) urls.set(r.photo, URL.createObjectURL(new Blob([still], { type: 'image/jpeg' }))); return spot.replaceChildren(h('video', { poster: still ? urls.get(r.photo) : null, controls: true, playsinline: true, preload: 'metadata', src: urls.get(r.clip), 'aria-label': r.title || (r.url ? 'Video' : 'Screen recording') })); }
     const said = h('p', { class: 'sub', role: 'status' }), get = h('button', { type: 'button', class: 'main', onclick: async () => {
       get.disabled = true; said.textContent = 'Getting it from your Drive.';
       try { await fetcher(r.clip); await show(); } catch (e) { get.disabled = false; said.textContent = e.message; }
-    } }, `Get recording, ${Math.max(1, Math.round((r.size || 0) / 2 ** 20))} MB`);
-    spot.replaceChildren(...(r.photo ? [picture(r)] : []), fetcher ? get : h('p', { class: 'sub' }, 'This recording isn’t on this device.'), said);
+    } }, `Get ${r.url ? 'video' : 'recording'}, ${Math.max(1, Math.round((r.size || 0) / 2 ** 20))} MB`);
+    spot.replaceChildren(...(r.photo ? [picture(r)] : []), fetcher ? get : h('p', { class: 'sub' }, `This ${r.url ? 'video' : 'recording'} isn’t on this device.`), said);
   };
   show();
   return spot;
 }
 export function picture(r, cls) {
-  if (!r.photo) return h('span', { class: 'nophoto ' + (cls || '') }, cls ? '' : 'Screen recording');
+  if (!r.photo) return h('span', { class: 'nophoto ' + (cls || '') }, cls ? '' : r.url ? 'Video' : 'Screen recording');
   const img = h('img', { class: cls, alt: r.title || 'Reference photo', width: r.w, height: r.h, loading: 'lazy' });
   if (urls.has(r.photo)) { img.src = urls.get(r.photo); return img; }
   if (!have.has(r.photo)) return h('span', { class: 'nophoto' }, 'Photo not on this device yet');

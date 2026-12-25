@@ -93,11 +93,16 @@ export class Keeper extends DurableObject {
     }
     return {};
   }
+  // The X downloader's own lookup finds the files, so both sites share its daily limit. Its X key stays with it.
+  async #video(id) {
+    try { const r = await this.env.POSTS.getByName('main').look(id); return { post: r.post || null, none: r.error }; } catch { return { post: null, none: 'source' }; }
+  }
   async ask(path, o) {
     try {
       if (path === '/signin') return await this.#signIn(o);
       await this.#from(o, path);
       if (path === '/forget') return await this.#forget(o.all === true, o.device);
+      if (path === '/post') return await this.#video(o.id);
       if (this.#live && this.#live.until - Date.now() > 10 * 60e3 && !o.again) return this.#code();
       return await (this.#busy ||= this.#renew().finally(() => { this.#busy = null; }));
     } catch (e) { return { bad: e.status || 500, why: e.why || 'error', who: e.who, now: Date.now() }; }
@@ -106,7 +111,7 @@ export class Keeper extends DurableObject {
 
 const KEY = /^[\w-]{87}$/, SHORT = /^[\w-]{22}$/, SIGN = /^[\w-]{86}$/;
 const right = (path, o) => path === '/signin' ? typeof o.code === 'string' && o.code.length < 1000 && /^[\w-]{43}$/.test(o.verifier) && KEY.test(o.key)
-  : ['/token', '/forget'].includes(path) && SHORT.test(o.device) && Number.isSafeInteger(o.time) && SIGN.test(o.sign);
+  : ['/token', '/forget', '/post'].includes(path) && (path !== '/post' || typeof o.id === 'string' && /^\d{1,19}$/.test(o.id)) && SHORT.test(o.device) && Number.isSafeInteger(o.time) && SIGN.test(o.sign);
 export default {
   async fetch(request, env) {
     const allow = { 'Access-Control-Allow-Origin': env.SITE, Vary: 'Origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
