@@ -50,6 +50,7 @@ async function call(url, o = {}) {
     let r;
     try { r = await fetch(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(o.wait || 45000), cache: 'no-store' }); }
     catch { throw new Offline(); }
+    if (o.any && ![401, 429].includes(r.status) && r.status < 500) return r;
     if (o.answer && (r.ok || [308, 400, 404, 410, 416].includes(r.status))) return r;
     if (r.ok) return o.blob ? r.blob() : o.bytes ? r.arrayBuffer() : o.raw ? r.text() : r.status === 204 ? null : r.json();
     if (r.status === 401) { sessionStorage.removeItem('planner-token'); if (go || !keeper.has()) throw new SignIn(); await renewed(true); continue; }
@@ -119,6 +120,67 @@ async function dir(s, shoot, part) {
     return f.id;
   }
 }
+// Footage folders are shared one email at a time. The end date sits on the folder itself, so any signed-in device can end access on time, even with the records locked.
+const WHO = 'permissions(id,type,role,emailAddress,expirationTime)', permsOf = id => `${API}/files/${encodeURIComponent(id)}/permissions`;
+async function drop(f, who) {
+  await call(`${permsOf(f.id)}/${encodeURIComponent(who)}`, { method: 'DELETE', maybe: true });
+  if (f.appProperties[`end_${who}`]) { await change(f.id, { appProperties: { [`end_${who}`]: null } }); delete f.appProperties[`end_${who}`]; }
+}
+async function endShares() {
+  for (const f of dirs.values()) if (['raw', 'edited'].includes(f.appProperties.part))
+    for (const [k, end] of Object.entries(f.appProperties)) if (k.startsWith('end_') && Date.parse(end) < Date.now()) await drop(f, k.slice(4));
+}
+// Waits for a save that's under way, so two jobs never change the same folders at once.
+async function turn(job) {
+  if (!ready || (!token() && !keeper.has())) throw new SignIn();
+  if (!navigator.onLine) throw new Offline();
+  while (running) await running;
+  const mine = running = (async () => {
+    if (!token()) await renewed();
+    if (!link().account || checked !== token()) await pass(); else await openDirs(link());
+    return job(link());
+  })();
+  try { return await mine; } finally { running = null; if (again) { again = false; sync(); } }
+}
+async function seen(s, shoot, part) {
+  const id = await dir(s, shoot, part), f = dirs.get(`${shoot}/${part}`), list = (await call(`${permsOf(id)}?pageSize=100&fields=${WHO}`)).permissions;
+  return { link: `https://drive.google.com/drive/folders/${encodeURIComponent(id)}`, open: list.some(p => p.type !== 'user'), others: list.filter(p => p.type !== 'user').map(p => p.id),
+    people: list.filter(p => p.type === 'user' && p.role !== 'owner').map(p => ({ id: p.id, email: p.emailAddress || '', edits: p.role !== 'reader', until: f.appProperties[`end_${p.id}`] || p.expirationTime || '', timed: !!p.expirationTime })) };
+}
+const foldersOf = async (s, shoot) => ({ raw: await seen(s, shoot, 'raw'), edited: await seen(s, shoot, 'edited') });
+export const footage = shoot => turn(s => foldersOf(s, shoot));
+export const sameEmail = (a, b) => { const t = e => { const [n, d] = (e || '').trim().toLowerCase().split('@'); return /^(gmail|googlemail)\.com$/.test(d) ? n.split('+')[0].replaceAll('.', '') + '@gmail.com' : `${n}@${d}`; }; return t(a) === t(b); };
+export const share = (shoot, part, email, until) => turn(async s => {
+  const id = await dir(s, shoot, part), f = dirs.get(`${shoot}/${part}`), find = async () => (await seen(s, shoot, part)).people.find(p => sameEmail(p.email, email));
+  let who = await find();
+  const had = !!who;
+  if (!who) {
+    // Google can end access by itself on some accounts. Where it can't, the planner does it.
+    for (const end of [until, null]) {
+      const r = await call(`${permsOf(id)}?sendNotificationEmail=true&fields=id`, { method: 'POST', any: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'user', role: 'reader', emailAddress: email, ...(end && { expirationTime: end }) }) });
+      if (r.ok) { who = await r.json(); break; }
+      const why = (await r.json().catch(() => null))?.error?.errors?.[0]?.reason || '';
+      if (r.status === 403 && /ateLimit/.test(why)) throw new Error('Google is limiting how often you can share right now. Nothing was shared. Try again later today.');
+      who = await find(); // Google can share the folder and still answer that its email could not be sent.
+      if (who) { who.unsent = true; break; }
+      if (!end) throw new Error('Google didn’t accept that email address. Check it with them. Nothing was shared.');
+    }
+  } else if (who.timed) {
+    const r = await call(`${permsOf(id)}/${encodeURIComponent(who.id)}?fields=id`, { method: 'PATCH', any: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'reader', expirationTime: until }) });
+    if (!r.ok) throw new Error('Google didn’t accept the new end date. The old one still applies.');
+  }
+  // If the end date can't be saved, access is taken back rather than left open.
+  const kept = await change(id, { appProperties: { [`end_${who.id}`]: until } }).catch(() => null);
+  if (!kept) {
+    if (!had) await drop(f, who.id).catch(() => { throw new Offline('The connection dropped while sharing, so they may already have access. Try again to see.'); });
+    throw new Offline(had ? 'The connection dropped, so the end date may not have changed. Try again to see.' : 'The connection dropped, so sharing was undone. Try again.');
+  }
+  f.appProperties = kept.appProperties;
+  return { unsent: !!who.unsent, now: await foldersOf(s, shoot) };
+});
+export const unshare = (shoot, part, who) => turn(async s => { await dir(s, shoot, part); const f = dirs.get(`${shoot}/${part}`); for (const id of [].concat(who)) await drop(f, id); return foldersOf(s, shoot); });
+export const needsSignIn = e => e instanceof SignIn, isOffline = e => e instanceof Offline;
+
 const homeOf = d => d.kind === 'shoot' ? [d.id, 'docs'] : [ALL, 'shared'];
 const usersOf = id => { const all = plans().filter(d => (d.refs || []).some(r => r.photo === id || r.clip === id)); return [...all.filter(d => d.kind === 'shoot'), ...all.filter(d => d.kind !== 'shoot')].map(d => [homeOf(d)[0], 'refs']); };
 const picHome = async (s, id) => dir(s, ...(usersOf(id)[0] || [ALL, 'refs']));
@@ -351,6 +413,7 @@ async function pass() {
   }
   await look();
   await openDirs(s);
+  await endShares();
   const found = new Map(), spare = [];
   for (const f of (await list()).sort((a, b) => (a.createdTime < b.createdTime ? -1 : 1))) {
     const id = f.appProperties.doc, b = s.files[id];

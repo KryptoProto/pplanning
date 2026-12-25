@@ -10,7 +10,7 @@ import { plan, jump } from './plan.js';
 import { shotPage } from './shot.js';
 import * as edit from './edit.js';
 import { recordsPage, recordPage, invitePage, editPage, handOver } from './vault.js';
-import { footagePage, watchPage } from './footage.js';
+import { footagePage } from './footage.js';
 import { joinPage } from './join.js';
 import { vault } from './records.js';
 import { dragging } from './sortable.js';
@@ -33,7 +33,6 @@ function view() {
   if (vault.form && area === 'form') return formPage(id, part, render) || recordsPage(render);
   if (vault.form && area === 'join') return vault.open ? joinPage(id, render) : recordsPage(render);
   if (vault.form && area === 'footage') return footagePage(id, render) || recordsPage(render);
-  if (vault.form && area === 'watch') return watchPage(id, part, render) || recordsPage(render);
   if (vault.form && area === 'records') return (id === 'r' && recordPage(part, render)) || (id === 'invite' && invitePage(part, render)) || (id === 'edit' && editPage(part, render)) || (id === 'link' && links.linkPage(part, render, handOver)) || recordsPage(render);
   const doc = area === 'plan' && store.get(id);
   if (!doc) return home(render);

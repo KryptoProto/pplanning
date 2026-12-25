@@ -5,9 +5,9 @@ import { newShot, shotMissing, FURNITURE } from './model.js';
 import { diagram } from './diagram.js';
 import { sortable } from './sortable.js';
 
-export const frame = (title, back, body) => [
+export const frame = (title, back, body, foot) => [
   h('header', { class: 'edhead' }, h('div', null, h('h1', null, title), h('a', { class: 'btn', href: back }, 'Done'))),
-  h('main', { class: 'band form' }, body, h('p', { class: 'saved' }, store.kept ? 'Changes save on this device as you type.' : 'This browser is not saving changes.')),
+  h('main', { class: 'band form' }, body, h('p', { class: 'saved' }, foot || (store.kept ? 'Changes save on this device as you type.' : 'This browser is not saving changes.'))),
 ];
 export const remover = (list, item, what, done) => h('button', { type: 'button', class: 'x', 'aria-label': `Remove ${what}`, onclick: e => {
   const at = list.indexOf(item), li = e.currentTarget.closest('li');

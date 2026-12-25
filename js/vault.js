@@ -38,7 +38,7 @@ async function takeOff(r, render) {
   if (isBare(r)) return erase(r, render, location.hash);
   if (!await ask({ title: r.me ? `Take yourself off ${shootName(r)}?` : `Take ${r.legal || r.invitee} off ${shootName(r)}?`, text: `Only do this if ${r.me ? 'you' : 'they'} won’t be on camera. ${r.me ? 'You' : 'They'} stop counting in the clear to film check. The release and ID record stay in Records, because you are meant to keep them until ${keepUntil(r)}. You can add ${r.me ? 'yourself' : 'them'} back from there.`, action: 'Take off shoot', danger: true })) return;
   if (!(r = await endLink(r))) return render();
-  r.off = now(); saidNoGone(r); log(r, `Taken off ${shootName(r)}`); render(); toast('Taken off the shoot. The record is kept.');
+  r.off = now(); saidNoGone(r); log(r, `Taken off ${shootName(r)}`); render(); toast(!r.me && r.footage ? 'Taken off the shoot. If you shared footage with them, stop it on the Footage page.' : 'Taken off the shoot. The record is kept.');
 }
 function putBack(r, render) { r.off = null; if (r.sentAt) applyAnswers(r); log(r, `Put back on ${shootName(r)}`); render(); toast('Back on the shoot'); }
 // The signed version stays as it is, and the next one starts without signatures.
@@ -171,7 +171,7 @@ export function clearBox(doc, render) {
       linkLine(r) && !r.sentAt && h('p', { class: 'sub' }, linkLine(r)),
       h('ul', null, checks(r).map(k => h('li', { class: k.ok ? null : 'todo' }, mark(k.ok), k.ok ? k.text : `${k.text}: ${k.fix[0].toLowerCase()}${k.fix.slice(1)}`))),
       ...[['no', 'Said no to'], ['talk', 'Wants to talk about']].map(([v, t]) => { const n = doc.shots.map((x, i) => r.shots[x.id] === v && i + 1).filter(Boolean); return n.length > 0 && h('p', { class: 'said' }, `${t} shot ${listText(n.map(String))}.`); })))),
-    vault.demo && h('div', { class: 'after-shoot' }, h('div', null, h('h3', null, 'After the shoot'), h('p', null, 'Share unedited and finished footage with your co-stars.')), h('a', { class: 'btn', href: '#/footage/' + doc.id }, 'Footage')));
+    !vault.demo && c.people.some(r => !r.me) && h('div', { class: 'after-shoot' }, h('div', null, h('h3', null, 'After the shoot'), h('p', null, 'Share unedited and finished footage with your co-stars.')), h('a', { class: 'btn', href: '#/footage/' + doc.id }, 'Footage')));
 }
 
 export function invitePage(id, render) {
