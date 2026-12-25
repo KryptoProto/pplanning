@@ -1,0 +1,9 @@
+# Local secrets: never commit these
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+
+# Local build files
+node_modules/
+.wrangler/
