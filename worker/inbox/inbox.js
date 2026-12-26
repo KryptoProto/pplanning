@@ -94,9 +94,10 @@ export class Invitation extends DurableObject {
   }
 }
 
-// Only one producer can make invitations. The first code to arrive becomes the only one accepted.
+// Only one producer can make invitations. Once a code is kept, it's the only one accepted.
+// A new code is only taken while CLAIM_OPEN is "1", so a stranger can't take an empty inbox first.
 export class Owner extends DurableObject {
-  async claim(code) { const had = await this.ctx.storage.get('code'); if (had) return had === code; await this.ctx.storage.put('code', code); return true; }
+  async claim(code, open) { const had = await this.ctx.storage.get('code'); if (had) return had === code; if (!open) return false; await this.ctx.storage.put('code', code); return true; }
   async is(code) { return await this.ctx.storage.get('code') === code; }
 }
 
@@ -110,7 +111,7 @@ async function answer(request, env) {
   const { pathname } = new URL(request.url), bearer = request.headers.get('Authorization')?.match(/^Bearer ([\w-]{43})$/)?.[1], way = request.method;
   if (!bearer) return 404;
   const code = await hash(bearer);
-  if (pathname === '/claim' && way === 'POST') return await env.OWNER.getByName('owner').claim(code) ? 204 : 409;
+  if (pathname === '/claim' && way === 'POST') return await env.OWNER.getByName('owner').claim(code, env.CLAIM_OPEN === '1') ? 204 : 409;
   const [, i, id, act, digest, n, ...rest] = pathname.split('/');
   if (i !== 'i' || !ID.test(id || '') || rest.length) return 404;
   const box = env.INVITATION.getByName(id);
