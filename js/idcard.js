@@ -34,6 +34,16 @@ export function parse(raw) {
   const out = { name: [first, middle, last, real(f.DCU)].filter(Boolean).join(' ').replace(/\s+/g, ' '), first: first || '', last: last || '', dob: date(f.DBB), expiry: date(f.DBA), number: real(f.DAQ), issuer: [real(f.DAJ), real(f.DCG)].filter(Boolean).join(', '), type: type === 'ID' ? 'State ID' : 'Driver license' };
   return out.number || out.dob ? out : null;
 }
+// Filming in the US needs an ID that was issued in the US, so these are the only choices.
+const STATES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming', AS: 'American Samoa', GU: 'Guam', MP: 'Northern Mariana Islands', PR: 'Puerto Rico', VI: 'US Virgin Islands' };
+export const FEDERAL = 'United States', ID_TYPES = ['Driver license', 'State ID', 'US passport', 'US passport card', 'Permanent resident card', 'Other US government photo ID'], ISSUERS = [FEDERAL, ...Object.values(STATES)];
+export const byFederal = type => /passport|permanent resident/i.test(type || '');
+// The US issuer that some text means, or nothing if it isn't one. Barcodes say “CO, USA”, and older records were typed by hand.
+export function usIssuer(t) {
+  if (/^(?:the )?(?:USA?|U\.S\.(?:A\.)?|United States(?: of America)?)(?: department of state)?$/i.test((t || '').trim())) return FEDERAL;
+  const s = (t || '').trim().replace(/[\s,]+(?:USA|US|U\.S\.A?\.?|United States(?: of America)?)$/i, '').replace(/^(?:the )?(?:state|commonwealth) of /i, '').trim();
+  return STATES[s.toUpperCase()] || ISSUERS.find(x => x.toLowerCase() === s.toLowerCase()) || '';
+}
 const bare = s => (s || '').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
 // Lists where the typed details and the barcode disagree.
 export function differs(r, scan = r.scan) {

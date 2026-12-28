@@ -1,9 +1,9 @@
 // The producer's side of invitation links: making one, sharing it, turning it off, and collecting what comes back.
-import { h, toast, ask } from './ui.js';
+import { h, toast, ask, listText } from './ui.js';
 import * as locker from './locker.js';
 import * as drive from './drive.js';
 import { sha256 } from './crypt.js';
-import { vault, shootOf, shootName, formFor, shortDate, applyAnswers, log, now } from './records.js';
+import { vault, shootOf, shootName, formFor, shortDate, applyAnswers, log, now, shotFacts } from './records.js';
 import { signedHash } from './release.js';
 import { allFields } from './form.js';
 import { talk, keysOf, lockInvite, newKeys, openWith, readBundle, code, Offline } from './post.js';
@@ -34,7 +34,7 @@ async function make(rid) {
   let r = find(rid);
   const doc = shootOf(r), form = structuredClone(r.form || { ...formFor(r), shoot: doc.name }), mineToo = allFields({ parts: [{ items: form.parts.flatMap(p => p.items).map(i => ({ fields: (i.fields || []).filter(f => f.by === 'producer' || f.by === 'draft') })) }] });
   const keep = new Set(['producer', 'place', ...mineToo.flatMap(f => [f.id, f.id + 'More'])]);
-  const sent = { form, shots: doc.shots.map(({ id, name }) => ({ id, name })), answers: { ...Object.fromEntries(Object.entries(r.answers).filter(([k]) => keep.has(k))), date: doc.date } };
+  const sent = { v: 2, form, shots: shotFacts(doc), answers: { ...Object.fromEntries(Object.entries(r.answers).filter(([k]) => keep.has(k))), date: doc.date } };
   const id = hex(random(16)), secret = code(), read = code(), keys = await keysOf(id, secret), pair = await newKeys();
   const box = await lockInvite(keys.box, id, { v: 1, lock: pair.lock, invitee: r.invitee, shoot: doc.name, version: r.version, ...sent });
   const hash = t => sha256(new TextEncoder().encode(t));
@@ -95,6 +95,7 @@ async function one(rid, l) {
   }
   return { state: s.state };
 }
+const shownIn = l => l.sent.v === 2 ? structuredClone(l.sent.shots) : null;
 async function collect(rid, l, s) {
   const list = []; let size = 0;
   for (let n = 0; n < s.count; n++) { const b = await talk('GET', `/i/${l.id}/part/${n}`, l.read); list.push(b); size += b.length; }
@@ -104,7 +105,7 @@ async function collect(rid, l, s) {
   try {
     v = readBundle(await openWith(l.open, l.lock, l.id, all), l.sent);
     const r = find(rid);
-    if (v.signed.hash !== await signedHash({ version: r.version, form: l.sent.form, answers: v.answers })) throw new Error('the signature belongs to a different release');
+    if (v.signed.hash !== await signedHash({ version: r.version, form: l.sent.form, answers: v.answers, shots: v.shots, shown: shownIn(l) })) throw new Error('the signature belongs to a different release');
   } catch (e) { throw new Error(`What they sent can’t be used, because ${e.name === 'OperationError' ? 'it was locked for someone else' : e.message}. Turn this link off and send a new one.`); }
   // The barcode is read again here, so a match never rests on what their phone said.
   try { v.scan = await readBarcode((await redraw(await draw(new Blob([v.back], { type: 'image/jpeg' })), 2600, .9)).canvas); } catch { v.scan = null; }
@@ -115,7 +116,7 @@ async function collect(rid, l, s) {
     const r = find(rid);
     if (!r || r.link?.id !== l.id || r.sentAt || vault.handed) throw new Offline();
     const old = [r.front, r.back];
-    Object.assign(r, v.person, { scan: v.scan, answers: v.answers, shots: v.shots, form: l.sent.form, signed: v.signed, sentAt: v.signed.at, front: made[0], back: made[1] });
+    Object.assign(r, v.person, { scan: v.scan, answers: v.answers, shots: v.shots, shown: shownIn(l), form: l.sent.form, signed: v.signed, sentAt: v.signed.at, front: made[0], back: made[1] });
     r.link = { id: l.id, read: l.read, until: l.until, got: now() }; // The link's keys have done their job.
     log(r, 'Details, ID and signed release received through their link');
     made.length = 0; applyAnswers(r); await locker.sweep();
@@ -130,7 +131,12 @@ export function start(render) {
   setInterval(() => { if (!document.hidden) check(); }, 30e3);
 }
 
-const stale = r => { const d = shootOf(r); return linked(r) && d && (d.date !== r.link.sent.answers.date || d.shots.map(x => x.id + x.name).join() !== r.link.sent.shots.map(x => x.id + x.name).join()); };
+const stale = r => { const d = shootOf(r), key = x => JSON.stringify([x.id, (x.name || '').trim(), r.link.sent.v === 2 ? x.what : '']); return linked(r) && d && (d.date !== r.link.sent.answers.date || shotFacts(d).map(key).join() !== r.link.sent.shots.map(key).join()); };
+// Names alone say little about what someone is agreeing to.
+export function bareShots(doc) {
+  const n = shotFacts(doc).map((x, i) => !x.what && String(i + 1)).filter(Boolean);
+  return n.length > 0 && h('p', { class: 'care' }, `${n.length > 1 ? 'Shots' : 'Shot'} ${listText(n)} ${n.length > 1 ? 'don’t' : 'doesn’t'} say what happens yet. Your co-star’s answers become part of the signed release, so describe each shot first. `, h('a', { href: `#/plan/${doc.id}/shots` }, 'Open the shots'));
+}
 export function linkLine(r) {
   if (!r.link) return '';
   const s = live.get(r.id) || {};
@@ -153,6 +159,8 @@ export function linkPage(id, render, handOver) {
     s.problem && h('p', { class: 'care' }, s.problem),
     l && !over && stale(r) && h('p', { class: 'care' }, 'You changed the date or shots after sending this link. They would see and sign the old ones, so send a new link.'),
     l && over && h('p', { class: 'care' }, s.state === 'lost' ? 'They sent their release, but it waited 30 days without being collected, so the inbox deleted it. Send a new link.' : 'This link has expired. Send a new one.'),
+    l && !over && !stale(r) && l.sent.v !== 2 && h('p', { class: 'care' }, 'This link was made before shot answers became part of the signed release. It still works. Make a new link if you want their answers in it.', h('button', { class: 'quiet', onclick: create }, 'Make a new link')),
+    (!l || over) && bareShots(doc),
     !l || over ? h('section', { class: 'task' }, h('h2', null, 'Send a link'), h('p', { class: 'sub' }, `${r.invitee} opens it on their own phone, reads the release and shot list, signs, and photographs their ID. It works once and lasts 14 days.`),
       doc.date ? h('button', { class: 'main', onclick: create }, l ? 'Make a new link' : 'Make their link') : h('p', { class: 'care' }, 'Set the filming date first, because the release needs it. ', h('a', { href: `#/plan/${doc.id}/details` }, 'Set the date')))
       : h('section', { class: 'task' }, h('h2', null, 'Their link is ready'), h('p', { class: 'sub' }, `Send it only to ${r.invitee}. Anyone who has it can read the release and sign as them. It works once, until ${until(l)}.`),

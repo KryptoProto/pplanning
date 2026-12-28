@@ -1,14 +1,18 @@
 // What a co-star sees from their invitation link.
 import * as locker from './locker.js';
 import { draw, redraw } from './photos.js';
-import { readBarcode, differs } from './idcard.js';
-import { h, field, longDate, listText, toast, saveFile, pickFile } from './ui.js';
-import { vault, formFor, adultOn, idValidOn, filmDate, shootOf, now, log, applyAnswers } from './records.js';
+import { readBarcode, differs, usIssuer, byFederal, ID_TYPES, ISSUERS, FEDERAL } from './idcard.js';
+import { h, field, select, longDate, listText, toast, saveFile, pickFile } from './ui.js';
+import { vault, formFor, adultOn, idValidOn, filmDate, shootOf, now, log, applyAnswers, shotFacts, SAID } from './records.js';
 import { validEmail } from './footage.js';
 import { performerSigns, releasePdf, pdfName } from './release.js';
-import { formBody, unanswered, signPad, idPhoto, paperButton } from './form.js';
+import { formBody, shotBody, unanswered, signPad, idPhoto, paperButton } from './form.js';
 
 export const at = new Map();
+const NOT_US = 'This needs an ID issued in the US, such as a driver license, state ID or US passport.';
+// A value from an older record stays in the list, so opening the page never changes it.
+export const idKind = (value, set) => select('ID type', [['', 'Choose one'], ...[...new Set([...ID_TYPES, value].filter(Boolean))].map(x => [x, x])], value || '', set);
+export const idFrom = (value, set) => select('Issued by', [['', 'Choose a state, or United States'], ...[...new Set([...ISSUERS, value].filter(Boolean))].map(x => [x, x])], value || '', set);
 // Where ID photos and answers go. On your own device that is the vault. A co-star's phone brings its own.
 const here = { add: (jpeg, r) => locker.addPhoto(jpeg, r.shoot), save: () => locker.sweep(), drop: id => locker.dropPhoto(id) };
 // The photo is redrawn first, so its location is gone, then encrypted before it is kept.
@@ -24,7 +28,7 @@ async function addId(r, side, note, keep) {
     let got = null;
     try { got = await readBarcode(pic.canvas); } catch (e) { toast(e.message); return true; }
     r.scan = got;
-    if (got) { for (const [k, v] of [['idType', got.type], ['idIssuer', got.issuer], ['idNumber', got.number], ['idExpiry', got.expiry]]) if (v) r[k] = v; toast('Details filled in from the barcode. Check them against the card.'); }
+    if (got) { for (const [k, v] of [['idType', got.type], ['idIssuer', usIssuer(got.issuer) || got.issuer], ['idNumber', got.number], ['idExpiry', got.expiry]]) if (v) r[k] = v; toast(got.issuer && !usIssuer(got.issuer) ? NOT_US : 'Details filled in from the barcode. Check them against the card.'); }
     else toast('No barcode could be read. Type the details below, or take a closer, sharper photo.');
   }
   return true;
@@ -38,7 +42,9 @@ export function joinPage(id, render, away) {
   if (!r.sentAt && doc) a.date = doc.date || '';
   const step = at.get(id) || 0;
   const go = n => { at.set(id, n); away?.save(); render(); scrollTo({ top: 0, behavior: 'instant' }); };
-  const errors = h('div', { role: 'alert' });
+  const errors = h('div', { role: 'alert' }), leftOut = () => (doc?.shots || []).map((x, i) => !r.shots[x.id] && String(i + 1)).filter(Boolean);
+  // Links made before shot answers were part of the release are signed the way they were made.
+  const shown = () => away?.doc.plain ? null : shotFacts(doc);
   const stop = list => { errors.replaceChildren(...(list.length ? [h('p', { class: 'care' }, list.join(' '))] : [])); if (list.length) errors.scrollIntoView({ block: 'center' }); return list.length > 0; };
   const names = ['Start', 'Your details', 'Shot list', 'Release', 'Photo ID', 'Sign'];
   const page = (title, intro, body, next, label = 'Next') => [
@@ -49,7 +55,7 @@ export function joinPage(id, render, away) {
 
   if (step === 0) return page(`Hi ${r.invitee}`, null, [
     h('p', null, `${a.producer} has invited you to a shoot${date ? ` on ${longDate(date)}` : ''}. Before filming, please read the release, sign it and add a photo of your ID.`),
-    h('ul', { class: 'pl' }, h('li', null, 'Have your government photo ID with you. Bring the original to the shoot too.'), h('li', null, 'You can say no to any shot, now or during filming.'), h('li', null, vault.demo || away ? 'Your answers and ID are locked on your phone before they are sent. Only the producer can open them.' : 'Your answers and ID photos are encrypted. Only the producer’s passphrase opens them.'), h('li', null, 'You get your own copy of the signed release.'),
+    h('ul', { class: 'pl' }, h('li', null, 'Have your US photo ID with you: a driver license, state ID or US passport. Bring the original to the shoot too.'), h('li', null, 'You can say no to any shot, now or during filming.'), h('li', null, vault.demo || away ? 'Your answers and ID are locked on your phone before they are sent. Only the producer can open them.' : 'Your answers and ID photos are encrypted. Only the producer’s passphrase opens them.'), h('li', null, 'You get your own copy of the signed release.'),
       away && h('li', null, `The producer keeps your release and ID details as the records for this shoot. This link is only for you. It works once, until ${longDate(away.until)}.`)),
   ], () => go(1), 'Start');
 
@@ -67,10 +73,10 @@ export function joinPage(id, render, away) {
   });
 
   if (step === 2) return page('Shot list', 'Tell the producer how you feel about each shot. You can change your mind at any time, including during filming.', [
-    h('ul', { class: 'lights' }, (doc?.shots || []).map((x, i) => h('li', null, h('b', null, `${i + 1}. ${x.name || 'Untitled shot'}`), h('fieldset', { class: 'choice' }, h('legend', { class: 'hide' }, `Shot ${i + 1}`), h('div', null, [['ok', 'OK with me'], ['talk', 'Talk first'], ['no', 'No']].map(([v, t]) =>
+    h('ul', { class: 'lights' }, (doc?.shots || []).map((x, i) => h('li', null, h('b', null, `${i + 1}. ${x.name || 'Untitled shot'}`), x.what && h('p', null, x.what), h('fieldset', { class: 'choice' }, h('legend', { class: 'hide' }, `Shot ${i + 1}`), h('div', null, Object.entries(SAID).map(([v, t]) =>
       h('label', null, h('input', { type: 'radio', name: 's' + i, checked: r.shots[x.id] === v, onchange: () => { r.shots[x.id] = v; } }), h('span', null, t)))))))),
     !doc?.shots.length && h('p', null, 'The producer has not added any shots yet.'),
-  ], () => { const left = (doc?.shots || []).map((x, i) => !r.shots[x.id] && i + 1).filter(Boolean); if (!stop(left.length ? [`Choose an answer for shot ${listText(left.map(String))}.`] : [])) go(3); });
+  ], () => { const left = leftOut(); if (!stop(left.length ? [`Choose an answer for shot ${listText(left)}.`] : [])) go(3); });
 
   if (step === 3) return page(form.title, 'Read every point. Ask the producer about anything that isn’t clear before you sign.', [
     paperButton(), h('div', { class: 'sheet' }, formBody(form, a, 'costar'))],
@@ -86,24 +92,27 @@ export function joinPage(id, render, away) {
     return page('Photo ID', vault.demo ? 'On the live site this opens your camera. For now it adds a sample card.' : 'Take a new photo instead of choosing one, so no copy stays in your photo library. The barcode on the back of a US license fills in the details for you.', [
       h('div', { class: 'ids' }, shot('front'), shot('back')),
       differs(r).length > 0 && h('div', { class: 'care' }, h('b', null, 'Check your details'), h('p', null, differs(r).join('. ') + '. Go back to correct anything you typed wrong.')),
-      field('ID type', r.idType, v => { r.idType = v; }, { placeholder: 'Passport, driver license, state ID' }), field('Issued by', r.idIssuer, v => { r.idIssuer = v; }, { placeholder: 'State or country' }),
+      idKind(r.idType, v => { r.idType = v; if (byFederal(v) && r.idIssuer !== FEDERAL) { r.idIssuer = FEDERAL; render(); } }), idFrom(r.idIssuer, v => { r.idIssuer = v; }),
       field('ID number', r.idNumber, v => { r.idNumber = v; }), field('Expiry date', r.idExpiry, v => { r.idExpiry = v; }, { type: 'date' })],
     () => {
       const e = [['front', 'Add the front of your ID.'], ['back', 'Add the back of your ID. For a passport, photograph the signature page.'], ['idType', 'Add the ID type.'], ['idIssuer', 'Add who issued it.'], ['idNumber', 'Add the ID number.'], ['idExpiry', 'Add the expiry date.']].filter(([k]) => !r[k]).map(x => x[1]);
       if (r.idExpiry && !idValidOn(r.idExpiry, date || now().slice(0, 10))) e.push('This ID expires before the filming date. Use one that will still be valid.');
+      if (r.idIssuer && !usIssuer(r.idIssuer)) e.push(NOT_US);
       if (!stop(e)) go(5);
     });
   }
   if (step === 5) {
     let sig = null, initials = r.signed?.initials || '';
     return page('Sign', form.sign.text, [
-      h('details', { class: 'fold' }, h('summary', null, 'Read the release again'), paperButton(), h('div', { class: 'sheet' }, formBody(form, a, 'read'))),
+      h('details', { class: 'fold' }, h('summary', null, 'Read the release again'), paperButton(), h('div', { class: 'sheet' }, formBody(form, a, 'read'), shotBody(shown()?.map(x => ({ ...x, said: r.shots[x.id] }))))),
+      shown()?.length > 0 && h('p', { class: 'sub' }, 'Your answer to each shot is part of what you sign.'),
       field(form.sign.initials[0], initials, v => { initials = v; }, { class: 'short' }), signPad(form.sign.performer, v => { sig = v; }, a.performer),
       h('p', { class: 'sub' }, 'The date and time are added when you sign.')],
     async () => {
       const e = []; if (!a.date) e.push('The producer hasn’t set the filming date yet, so this can’t be signed.'); if (!initials.trim()) e.push('Add your initials.'); if (!sig) e.push('Add your signature, and tick the box if there is one.');
+      const left = leftOut(); if (left.length) e.push(`Go back to the shot list and answer shot ${listText(left)}.`);
       if (stop(e)) return;
-      await performerSigns(r, { ...sig, initials: initials.trim() }); r.sentAt = r.signed.at;
+      await performerSigns(r, { ...sig, initials: initials.trim() }, shown()); r.sentAt = r.signed.at;
       if (away) return away.finish();
       log(r, 'Details, ID and signed release received'); applyAnswers(r);
       try { await locker.sweep(); } catch (x) { return toast(x.message); }

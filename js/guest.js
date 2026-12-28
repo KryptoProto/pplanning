@@ -25,7 +25,7 @@ let soon;
 const later = () => { clearTimeout(soon); soon = setTimeout(save, 500); };
 
 const away = {
-  get r() { return r; }, get doc() { return { date: inv.answers.date, shots: inv.shots }; }, get until() { const d = new Date(inv.until); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; },
+  get r() { return r; }, get doc() { return { date: inv.answers.date, shots: inv.shots, plain: inv.v === 1 }; }, get until() { const d = new Date(inv.until); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; },
   add: async jpeg => { const p = uid(); pics.set(p, new Uint8Array(jpeg)); await store(p, pics.get(p)); return p; },
   drop: async p => { pics.delete(p); URL.revokeObjectURL(urls.get(p)); urls.delete(p); if (db) try { await req(box('readwrite').delete(`${id}/${p}`)); } catch { /* It goes when the form is sent. */ } },
   photo: async p => { if (!pics.has(p)) { const b = await load(p); if (!b) return null; pics.set(p, b); } if (!urls.has(p)) urls.set(p, URL.createObjectURL(new Blob([pics.get(p)], { type: 'image/jpeg' }))); return urls.get(p); },
@@ -33,7 +33,7 @@ const away = {
   finish
 };
 async function finish() {
-  const undo = m => { r.signed = null; r.form = inv.form; r.sentAt = null; toast(m); };
+  const undo = m => { r.signed = r.shown = null; r.form = inv.form; r.sentAt = null; toast(m); };
   try {
     for (const k of ['front', 'back']) if (!await away.photo(r[k])) { r[k] = null; at.set(id, 4); undo('An ID photo is missing. Take it again.'); return render(); }
     const b = bundle(r, pics.get(r.front), pics.get(r.back));
@@ -99,7 +99,7 @@ async function begin() {
       phase = 'gone'; note = now.state; await clear(); return;
     }
     try { inv = { ...await openInvite(keys.box, id, now.box), until: now.until }; } catch { phase = 'gone'; note = 'bad'; return; }
-    if (inv.v !== 1) throw new Error('This invitation needs a newer version of the page. Close it and open the link again.');
+    if (![1, 2].includes(inv.v)) throw new Error('This invitation needs a newer version of the page. Close it and open the link again.');
     if (had?.digest) { pack = await load('pack'); if (pack && await sha256(pack) === had.digest) { r = had.r; digest = had.digest; phase = 'sending'; setTimeout(send); return; } had = null; }
     const old = had?.r;
     r = old || { id, shoot: 'guest', shootName: inv.shoot, invitee: inv.invitee, legal: '', dob: '', others: '', shots: {}, files: [], version: inv.version, history: [], answers: { ...inv.answers } };

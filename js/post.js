@@ -58,7 +58,7 @@ export async function openWith(open64, lock64, id, data) {
 const PERSON = ['legal', 'dob', 'others', 'otherNames', 'idType', 'idIssuer', 'idNumber', 'idExpiry', 'email'], SCAN = ['name', 'first', 'last', 'dob', 'expiry', 'number', 'issuer', 'type'];
 // Details, then both photos, each with its length in front.
 export function bundle(r, front, back) {
-  const o = { v: 1, person: Object.fromEntries(PERSON.map(k => [k, r[k] || ''])), scan: r.scan ? Object.fromEntries(SCAN.map(k => [k, r.scan[k] || ''])) : null, answers: r.answers, shots: r.shots, signed: r.signed };
+  const o = { v: r.shown ? 2 : 1, person: Object.fromEntries(PERSON.map(k => [k, r[k] || ''])), scan: r.scan ? Object.fromEntries(SCAN.map(k => [k, r.scan[k] || ''])) : null, answers: r.answers, shots: r.shots, signed: r.signed };
   const list = [utf8(JSON.stringify(o)), front, back], out = new Uint8Array(list.reduce((n, b) => n + 4 + b.length, 0)), v = new DataView(out.buffer);
   let at = 0;
   for (const b of list) { v.setUint32(at, b.length); out.set(b, at + 4); at += 4 + b.length; }
@@ -85,7 +85,7 @@ export function readBundle(data, sent) {
   const list = [], v = new DataView(data.buffer, data.byteOffset, data.byteLength), no = t => { throw new Error(t); };
   for (let at = 0; list.length < 3;) { if (at + 4 > data.length) no('part of it is missing'); const n = v.getUint32(at); if (at + 4 + n > data.length) no('part of it is missing'); list.push(data.slice(at + 4, at + 4 + n)); at += 4 + n; if (list.length === 3 && at !== data.length) no('it has something extra in it'); }
   const o = JSON.parse(text(list[0])), form = sent.form, fields = allFields(form);
-  if (o.v !== 1) no('it came from a newer version of the planner');
+  if (o.v !== (sent.v || 1)) no('it came from a different version of the planner');
   const person = words(o.person, PERSON, 600), a = {};
   if (!person.legal.trim() || !day(person.dob) || !day(person.idExpiry) || !person.idNumber.trim() || (person.email && !validEmail(person.email))) no('some details are missing');
   const allowed = new Set([...fields.flatMap(f => [f.id, f.id + 'More']), 'date', 'producer', 'place', 'performer', 'stage']);

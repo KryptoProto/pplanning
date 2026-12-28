@@ -3,6 +3,7 @@ import * as store from './store.js';
 import { library, furnish, canTurn, cameras, FURNITURE, START } from './model.js';
 import { dragDiagram, diagram, inFrame, mirror, quarterTurn } from './diagram.js';
 import { frame } from './edit.js';
+import { vault, forShoot } from './records.js';
 import { refPicker } from './refs.js';
 import { isLight, cameraOf, lensOf, usesPhone, lensSteps, zoomRange, focal, fits } from './gear.js';
 import { settings, match, fixes, widest } from './exposure.js';
@@ -212,6 +213,8 @@ export function shotPage(doc, x, render) {
 
   return frame(`Shot ${no}`, base + 'at/' + x.id, [
     field('Shot name', x.name, v => { x.name = v; save(); }),
+    field('What happens in this shot', x.what, v => { x.what = v; save(); }, { rows: 3, hint: 'Plain words. Your co-star reads this and answers it, and both become part of the signed release.' }),
+    vault.open && forShoot(doc.id).some(r => !r.me && r.shown?.some(q => q.id === x.id)) && h('p', { class: 'care' }, 'Someone has signed for this shot. If you change its name or what happens, they need to answer and sign again.'),
     stage, warn,
     h('div', { class: 'row' }, toggle, h('button', { type: 'button', class: 'quiet', onclick: add }, 'Add'), h('button', { type: 'button', class: 'quiet', onclick: () => { mirror(x); changed(); } }, 'Mirror')),
     panel, tip,
@@ -232,7 +235,7 @@ export function shotPage(doc, x, render) {
     field('What to match', x.match, v => { x.match = v; save(); }, { rows: 3 }),
     field('Take care', x.care, v => { x.care = v; save(); }, { rows: 2, hint: 'Safety or comfort notes. These stand out on the card.' }),
     h('div', { class: 'row end' },
-      h('button', { type: 'button', class: 'quiet', onclick: () => { const d = { ...structuredClone(x), id: uid(), done: false, name: x.name + ' copy' }; doc.shots.splice(no, 0, d); save(); location.hash = base + 'shot/' + d.id; toast('Shot duplicated'); } }, 'Duplicate shot'),
+      h('button', { type: 'button', class: 'quiet', onclick: () => { const d = { ...structuredClone(x), id: uid(), done: false, name: x.name + ' copy' }; delete d.no; delete d.without; doc.shots.splice(no, 0, d); save(); location.hash = base + 'shot/' + d.id; toast('Shot duplicated'); } }, 'Duplicate shot'),
       h('button', { type: 'button', class: 'danger', onclick: () => {
         doc.shots.splice(no - 1, 1); save(); location.hash = base + 'shots';
         toast(`Shot ${no} deleted`, 'Undo', () => { doc.shots.splice(no - 1, 0, x); save(); render(); });

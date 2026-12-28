@@ -1,7 +1,7 @@
 // Draws the release from a form file, either to fill in or to read.
 import { h, s, field, choice, pickFile, toast } from './ui.js';
 import { draw } from './photos.js';
-import { shortDate, when, formFor } from './records.js';
+import { shortDate, when, formFor, SAID } from './records.js';
 import { photo } from './locker.js';
 import { content, ageValues, howSigned } from './release.js';
 
@@ -113,9 +113,11 @@ export function signPad(label, done, name = '') {
   return h('div', { class: 'pad' }, choice(label, [first, 'Attach'], first, show), box);
 }
 const signature = (label, x) => h('div', { class: 'signed' }, h('span', null, label), x ? h('img', { src: x.image, alt: 'Signature' }) : h('p', { class: 'blank' }, 'Not signed yet'), x && h('small', null, `${when(x.at)}. Initials ${x.initials}.${x.method ? ` ${howSigned(x)}.` : ''}`));
+// The shots as they were shown, with the answers that are signed along with the release.
+export const shotBody = shots => shots?.length > 0 && h('section', { class: 'paper' }, h('h3', null, 'Shot list and answers'), shots.map((x, i) => h('div', { class: 'point' }, h('b', { class: 'num' }, `${i + 1}.`), h('div', null, h('p', null, h('b', null, x.name || 'Untitled shot')), x.what && h('p', null, x.what), h('div', { class: 'ans' }, h('span', null, 'Answer'), h('b', null, SAID[x.said] || 'None'))))));
 export function releaseView(r) {
   const c = content(r), f = c.form;
-  return h('div', null, paperButton(), h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. ')), f.shoot && h('p', null, h('b', null, `Shoot: ${f.shoot}`))), formBody(f, c.answers, 'read'),
+  return h('div', null, paperButton(), h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. ')), f.shoot && h('p', null, h('b', null, `Shoot: ${f.shoot}`))), formBody(f, c.answers, 'read'), shotBody(c.shots),
     h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text), h('div', { class: 'signs' }, signature(f.sign.performer, c.signed), signature(f.sign.producer, c.countersigned)))));
 }
 export function ageView(r) {

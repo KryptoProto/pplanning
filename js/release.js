@@ -1,23 +1,28 @@
 // Locks a signed release and turns it into a PDF. What both people signed is kept word for word, so later edits can't reach it.
-import { vault, formFor, now, log, shortDate, when } from './records.js';
+import { vault, formFor, now, log, shortDate, when, SAID } from './records.js';
 import { Pdf, plain } from './pdf.js';
 
 const hash = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const sorted = v => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v;
-const wording = r => JSON.stringify(sorted({ version: r.version, form: formFor(r), answers: r.answers }));
+// The shots as they were shown, each with its answer, are part of what is signed. A release signed before that has no list, and its fingerprint stays as it was.
+const signedPart = r => ({ version: r.version, form: formFor(r), answers: r.answers, ...(r.shown && { shots: r.shown.map(x => ({ ...x, said: r.shots[x.id] })) }) });
+const wording = r => JSON.stringify(sorted(signedPart(r)));
 
 export const signedHash = r => hash(wording(r));
-export async function performerSigns(r, sig) {
+export async function performerSigns(r, sig, shown) {
+  r.shown = shown ? structuredClone(shown) : null;
   r.form = structuredClone(formFor(r));
   r.signed = { ...sig, at: now(), hash: await signedHash(r) };
 }
 export async function producerSigns(r, sig) {
   if (r.signed.hash && r.signed.hash !== await signedHash(r)) throw new Error('Something in this release changed after they signed, so it can’t be locked. Start a new version.');
-  const countersigned = { ...sig, at: now() }, content = JSON.stringify(sorted({ version: r.version, form: formFor(r), answers: r.answers, signed: r.signed, countersigned }));
+  const countersigned = { ...sig, at: now() }, content = JSON.stringify(sorted({ ...signedPart(r), signed: r.signed, countersigned }));
   r.locked = { content, hash: await hash(content) }; r.countersigned = countersigned;
   log(r, `Release version ${r.version} signed by both and locked. Fingerprint ${r.locked.hash.slice(0, 12)}`);
 }
-export const content = r => r.locked ? JSON.parse(r.locked.content) : { version: r.version, form: formFor(r), answers: r.answers, signed: r.signed, countersigned: r.countersigned };
+export const content = r => r.locked ? JSON.parse(r.locked.content) : { ...signedPart(r), signed: r.signed, countersigned: r.countersigned };
+// Keeps what one person signed when a new version starts before the other has signed.
+export async function halfSigned(r) { if (r.locked || !r.signed) return null; const content = JSON.stringify(sorted({ ...signedPart(r), signed: r.signed })); return { content, hash: await hash(content) }; }
 
 export const howSigned = x => x.method === 'typed' ? `Signed by typing their name: ${x.typed}` : x.method === 'attached' ? 'Signed with an attached picture, which the signer confirmed is their own signature' : 'Signed by hand on the screen';
 const zone = t => t ? `${when(t)} ${new Date(t).toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').at(-1)}` : '';
@@ -64,6 +69,14 @@ export async function releasePdf(r, { age = false, locked = r.locked, photos = [
       const indent = i.n ? 20 : 0;
       if (i.text) await pdf.text(`${i.n ? i.n + '. ' : ''}${i.text}`, { keep: i.fields ? 20 : 0 });
       for (const [j, x] of (i.fields || []).entries()) await put(pdf, x, c.answers, indent, !i.text && i.n && j === 0 ? `${i.n}. ` : '');
+    }
+  }
+  if (c.shots?.length) {
+    pdf.space(6); await pdf.text('Shot list and answers', { size: 14, bold: true, after: 6, keep: 40 });
+    for (const [i, x] of c.shots.entries()) {
+      await pdf.text(`${i + 1}. ${x.name || 'Untitled shot'}`, { bold: true, after: 1, keep: 32 });
+      if (x.what) await pdf.text(x.what, { indent: 20, after: 1, keep: 16 });
+      await pdf.text(`Answer: ${SAID[x.said] || 'None'}`, { indent: 20, bold: true, after: 7 });
     }
   }
   pdf.space(8); await pdf.text(f.sign.title, { size: 14, bold: true, after: 6, keep: 130 }); await pdf.text(f.sign.text, { after: 12 });

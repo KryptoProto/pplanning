@@ -7,7 +7,7 @@ import { diagram } from './diagram.js';
 import { planMenu } from './home.js';
 import { refStrip } from './refs.js';
 import { clearBox } from './vault.js';
-import { vault, blocks, saidNo, whoIs } from './records.js';
+import { vault, blocks, saidNo, whoIs, forShoot, unsettled } from './records.js';
 
 export const jump = (id, behavior) => document.getElementById(id)?.scrollIntoView({ behavior });
 const pencil = (href, what) => h('a', { class: 'edit', href, 'aria-label': `Edit ${what}` }, 'Edit');
@@ -53,13 +53,16 @@ export function plan(doc, render) {
 
   // A No blocks the shot until it is planned without that person. There is no way to film it with them.
   const answer = (x, i) => {
-    const stop = blocks(x), out = (x.without || []).filter(id => saidNo(x).includes(id));
+    const here = vault.open ? forShoot(doc.id).filter(r => !r.me && r.sentAt) : [], open = here.flatMap(r => unsettled(r).filter(u => u.id === x.id).map(u => [r, u.why]));
+    const stop = blocks(x), said = saidNo(x), out = (x.without || []).filter(id => said.includes(id) || here.some(r => r.id === id));
+    const leave = (id, text) => h('button', { type: 'button', class: 'quiet', onclick: async () => {
+      if (!await ask({ title: `Film shot ${i + 1} without ${whoIs(id)}?`, text: `Choose this only if they won’t be in the shot at all. ${text}`, action: 'Film without them' })) return;
+      (x.without ||= []).push(id); store.save(doc); render(); jump(x.id, 'instant');
+    } }, 'Film it without them');
     return [stop.map(id => h('div', { class: 'stop' }, h('b', null, `Blocked for ${whoIs(id)}`), h('p', null, 'They said no to this shot, so it can’t be marked as filmed.'),
-      vault.open ? h('button', { type: 'button', class: 'quiet', onclick: async () => {
-        if (!await ask({ title: `Film shot ${i + 1} without ${whoIs(id)}?`, text: 'Choose this only if they won’t be in the shot at all. Their No stays on record.', action: 'Film without them' })) return;
-        (x.without ||= []).push(id); store.save(doc); render(); jump(x.id, 'instant');
-      } }, 'Film it without them') : vault.form && h('a', { href: '#/records' }, 'Unlock your records to see who'))),
-    out.map(id => h('div', { class: 'stop' }, h('p', null, `Without ${whoIs(id)}, who said no to this shot.`), h('button', { type: 'button', class: 'quiet', onclick: () => { x.without = x.without.filter(q => q !== id); x.done = false; store.save(doc); render(); jump(x.id, 'instant'); } }, 'Block it again')))];
+      vault.open ? leave(id, 'Their No stays on record.') : vault.form && h('a', { href: '#/records' }, 'Unlock your records to see who'))),
+    open.map(([r, why]) => h('div', { class: 'stop' }, h('b', null, `Not settled with ${whoIs(r.id)}`), h('p', null, `${{ talk: 'They want to talk about this shot first.', none: 'They haven’t answered this shot.', changed: 'This shot changed after they signed.' }[why]} They can answer again in a new version of the release.`), h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/records/r/' + r.id }, 'Open their record'), leave(r.id, 'Nothing changes in their release.')))),
+    out.map(id => h('div', { class: 'stop' }, h('p', null, `Without ${whoIs(id)}, who ${said.includes(id) ? 'said no to' : 'didn’t agree to'} this shot.`), h('button', { type: 'button', class: 'quiet', onclick: () => { x.without = x.without.filter(q => q !== id); x.done = false; store.save(doc); render(); jump(x.id, 'instant'); } }, said.includes(id) ? 'Block it again' : 'Include them again')))];
   };
   const card = (x, i) => h('article', { id: x.id },
     h('header', null, h('span', { class: 'n' }, i + 1), h('h3', null, x.name || 'Untitled shot'), pencil(base + 'shot/' + x.id, `shot ${i + 1}`)),
@@ -67,6 +70,7 @@ export function plan(doc, render) {
     shoot && answer(x, i),
     diagram(x, `shot ${i + 1}`),
     h('div', { class: 'tx' },
+      x.what && h('p', null, h('b', null, 'What happens'), x.what),
       x.camera && h('p', null, h('b', null, x.cams?.length ? 'Camera spot 1' : usesPhone(x) ? 'Phone' : 'Camera'), x.camera),
       (x.cams || []).map((c, j) => h('p', null, h('b', null, `Camera spot ${j + 2}`), c.note || 'Shown on the diagram')), lightRows(x),
       x.match && h('p', null, h('b', null, 'Match'), rich(x.match)),

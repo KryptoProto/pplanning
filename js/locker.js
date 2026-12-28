@@ -107,6 +107,7 @@ export const sweep = () => queue(async () => {
   if (any) onSave();
 });
 
+const SIGNING = ['signed', 'countersigned', 'locked', 'form', 'sentAt'];
 const label = { legal: 'legal name', dob: 'date of birth', others: 'other names', otherNames: 'other names', idType: 'ID type', idIssuer: 'ID issuer', idNumber: 'ID number', idExpiry: 'ID expiry date', email: 'email', copyAt: 'where the videos are kept', invitee: 'name on the invitation' };
 const rank = b => (b.version || 0) * 8 + (b.locked ? 4 : 0) + (b.countersigned ? 2 : 0) + (b.signed ? 1 : 0) + (b.checked ? 1 : 0);
 // Two devices changed the same record. Lists are joined, a No always wins, and anything else that differs is written into the history.
@@ -114,21 +115,25 @@ function join(heads) {
   const order = heads.slice().sort((a, b) => rank(b.v.body) - rank(a.v.body) || b.v.at.localeCompare(a.v.at) || a.id.localeCompare(b.id));
   if (order.every(x => flat(x.v.body) === flat(order[0].v.body))) return { body: structuredClone(order[0].v.body), same: true, notes: [] };
   const body = structuredClone(order[0].v.body), notes = [], when = heads.map(x => x.v.at).sort().at(-1);
-  const all = (k, same) => { const out = []; for (const x of order) for (const e of x.v.body[k] || []) { const had = out.find(o => same(o) === same(e)); if (!had) out.push(structuredClone(e)); else if (k === 'files' && e.links && !(had.links || '').includes(e.links)) had.links = [had.links, e.links].filter(Boolean).join('\n'); } return out; };
+  const all = (k, same) => { const out = []; for (const x of order) for (const e of x.v.body[k] || []) { const had = out.find(o => same(o) === same(e)); if (!had) out.push(structuredClone(e)); else if (k === 'files' && e.links && !(had.links || '').includes(e.links)) had.links = [had.links, e.links].filter(Boolean).join('\n'); if (had && k === 'files') for (const t of ['saved', 'tagged', 'posted']) if (!had[t] && e[t]) had[t] = e[t]; } return out; };
   for (const [k, same] of [['history', flat], ['old', o => o.locked?.hash || flat(o)], ['files', f => f.name + f.hash]]) if (order.some(x => x.v.body[k])) body[k] = all(k, same);
   body.history?.sort((a, b) => b.at.localeCompare(a.at));
   const differ = (name, a, b) => notes.push({ at: when, text: `Changed on two devices at once. Kept “${a || 'nothing'}” for ${name}. The other said “${b || 'nothing'}”` });
   for (const { v: { body: b } } of order.slice(1)) {
     for (const k of new Set([...Object.keys(body), ...Object.keys(b)])) {
       if (['history', 'old', 'files', 'changed'].includes(k) || flat(body[k]) === flat(b[k])) continue;
+      if (k === 'shown' || (SIGNING.includes(k) && (b.version || 0) !== (body.version || 0))) continue; // Signatures stay with the version, and the shot list, that they were given for.
       if (k === 'shots') { for (const [x, v] of Object.entries(b.shots || {})) if (v === 'no' || !body.shots[x]) body.shots[x] = v; }
       else if (k === 'answers') { for (const x of new Set([...Object.keys(body.answers), ...Object.keys(b.answers || {})])) if (flat(body.answers[x]) !== flat(b.answers?.[x])) differ('a release answer', String(body.answers[x] ?? ''), String(b.answers?.[x] ?? '')); }
+      else if (k === 'before' || k === 'after') { if (!body[k] || (b[k] && b[k].ok === false && b[k].version === body.version)) body[k] = b[k]?.version === body.version ? structuredClone(b[k]) : body[k]; } // Here too, a No wins.
       else if (k === 'inbox') { if (!body.inbox || (!body.inbox.ok && b.inbox?.ok)) body.inbox = b.inbox; } // Keeps the one the inbox accepted.
       else if (label[k]) differ(label[k], body[k], b[k]);
       else if (body[k] == null) body[k] = structuredClone(b[k]);
       else notes.push({ at: when, text: `Changed on two devices at once. The other device’s ${{ signed: 'performer signature', countersigned: 'producer signature', locked: 'signed release', checked: 'ID check', front: 'ID photo', back: 'ID photo' }[k] || 'copy'} stays in the vault’s earlier versions` });
     }
   }
+  // A version that was signed on one device while another device started the next one stays with the earlier versions.
+  for (const { v: { body: b } } of order.slice(1)) if (b.locked && (b.version || 0) < (body.version || 0) && !(body.old || []).some(o => o.locked?.hash === b.locked.hash)) (body.old ||= []).push({ version: b.version, locked: structuredClone(b.locked) });
   return { body, notes };
 }
 async function rebuild() {

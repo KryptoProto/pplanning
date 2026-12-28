@@ -3,7 +3,7 @@ import { uid, safeUrl, listText, plural } from './ui.js';
 import * as store from './store.js';
 import { TYPES, NUMBERS, WORDS, TONES, usesPhone, lensOf, cameraOf } from './gear.js';
 import { isPhoto, pack, unpack, usedIn } from './photos.js';
-export const FORMAT = 'shoot-planner', FORMAT_VERSION = 6; // 6 added point numbers that fill in by themselves. 5 added answers a choice depends on. 4 added switches and sections to the release form, and a plan's own form. 2 added cameras, lenses and light limits. 3 added the release form.
+export const FORMAT = 'shoot-planner', FORMAT_VERSION = 7; // 7 added what happens in each shot. 6 added point numbers that fill in by themselves. 5 added answers a choice depends on. 4 added switches and sections to the release form, and a plan's own form. 2 added cameras, lenses and light limits. 3 added the release form.
 
 export const library = () => store.get('library') || { id: 'library', kind: 'library', gear: [], looks: [] };
 // Furniture for the room diagram. `turn` counts quarter turns; at 0 the back is toward the top wall.
@@ -21,7 +21,7 @@ export const START = { x: 50, y: 36 }; // Every starting piece sits around this 
 // With a single camera saved, new shots use it.
 const firstCamera = () => { const c = library().gear.filter(g => g.type === 'camera' || g.type === 'phone'), l = library().gear.filter(g => g.type === 'lens'); return { cam: c.length === 1 ? c[0].id : null, glass: c.length === 1 && c[0].type === 'camera' && l.length === 1 ? l[0].id : null }; };
 export const newShot = (start = 'bed') => ({
-  id: uid(), name: '', framing: 'Horizontal', lens: '1x', ...firstCamera(), minutes: 3, use: '', camera: '', match: '', care: '',
+  id: uid(), name: '', what: '', framing: 'Horizontal', lens: '1x', ...firstCamera(), minutes: 3, use: '', camera: '', match: '', care: '',
   look: null, refs: [], done: false, lights: [],
   phone: { x: 50, y: 80, tx: START.x, ty: START.y },
   cams: [], props: [furnish(start)],
@@ -99,7 +99,7 @@ export function cleanPlan(d) {
     })),
     refs: arr(d.refs).filter(r => safeUrl(r?.url) || isPhoto(r?.photo) || isPhoto(r?.clip)).map(r => ({ id: key(r.id), title: str(r.title, 200), note: str(r.note), ...(isPhoto(r.clip) && { clip: r.clip, secs: Math.round(num(r.secs, 0, 1e5, 0)), size: Math.round(num(r.size, 0, 1e10, 0)) }), ...(isPhoto(r.photo) ? { photo: r.photo, w: Math.round(num(r.w, 1, 4096, 4)), h: Math.round(num(r.h, 1, 4096, 3)) } : {}), ...(safeUrl(r.url) && (isPhoto(r.clip) || !isPhoto(r.photo)) && { url: safeUrl(r.url) }) })),
     shots: arr(d.shots).map(x => ({
-      id: key(x?.id), name: str(x?.name, 200), framing: x?.framing === 'Vertical' ? 'Vertical' : 'Horizontal', lens: str(x?.lens, 10), cam: str(x?.cam, 80) || null, glass: str(x?.glass, 80) || null, ...(x?.expo && typeof x.expo === 'object' && { expo: optNum(optNum(optNum({}, x.expo, 'shutter', 1, 100000), x.expo, 'stop', .5, 64), x.expo, 'iso', 1, 1e7) }), ...(Number.isFinite(x?.focal) && { focal: num(x.focal, 1, 2000) }), minutes: num(x?.minutes, 0, 600, 3),
+      id: key(x?.id), name: str(x?.name, 200), what: str(x?.what, 2000), framing: x?.framing === 'Vertical' ? 'Vertical' : 'Horizontal', lens: str(x?.lens, 10), cam: str(x?.cam, 80) || null, glass: str(x?.glass, 80) || null, ...(x?.expo && typeof x.expo === 'object' && { expo: optNum(optNum(optNum({}, x.expo, 'shutter', 1, 100000), x.expo, 'stop', .5, 64), x.expo, 'iso', 1, 1e7) }), ...(Number.isFinite(x?.focal) && { focal: num(x.focal, 1, 2000) }), minutes: num(x?.minutes, 0, 600, 3),
       use: str(x?.use, 200), camera: str(x?.camera), match: str(x?.match), care: str(x?.care), look: str(x?.look, 80) || null, refs: arr(x?.refs).map(r => str(r, 80)), done: !!x?.done, no: arr(x?.no).map(r => str(r, 80)), without: arr(x?.without).map(r => str(r, 80)),
       lights: arr(x?.lights).map(light),
       phone: { x: num(x?.phone?.x, 0, 100, 20), y: num(x?.phone?.y, 0, 98, 70), tx: num(x?.phone?.tx, 0, 100, 50), ty: num(x?.phone?.ty, 0, 98, 36) },
@@ -164,7 +164,7 @@ export function importFile(text) {
   let f;
   try { f = JSON.parse(text); } catch { throw new Error('That file is not a planner file. Choose one that ends in .json.'); }
   if (f?.format === 'shoot-form') {
-    if (f.formatVersion > 1) throw new Error('That form was made for a newer version of the planner. Update this site, then import it again.');
+    if (f.formatVersion > 2) throw new Error('That form was made for a newer version of the planner. Update this site, then import it again.');
     const lib = structuredClone(library()), form = { ...cleanForm(f), at: new Date().toISOString() };
     if (lib.form && JSON.stringify({ ...lib.form, at: 0 }) !== JSON.stringify({ ...form, at: 0 })) lib.formBefore = lib.form;
     store.save({ ...lib, form });
