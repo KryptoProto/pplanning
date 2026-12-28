@@ -7,6 +7,7 @@ import { diagram } from './diagram.js';
 import { planMenu } from './home.js';
 import { refStrip } from './refs.js';
 import { clearBox } from './vault.js';
+import { videosBox } from './videos.js';
 import { vault, blocks, saidNo, whoIs, forShoot, unsettled } from './records.js';
 
 export const jump = (id, behavior) => document.getElementById(id)?.scrollIntoView({ behavior });
@@ -27,9 +28,11 @@ function lightRows(shot) {
 export function plan(doc, render) {
   const base = `#/plan/${doc.id}/`, shoot = doc.kind === 'shoot', lib = library();
   const chips = new Map();
-  const status = h('p', { class: 'prog' });
+  const status = h('p', { class: 'prog' }), filmed = h('div');
+  const send = () => filmed.replaceChildren(...[videosBox(doc, render)].filter(Boolean));
   const count = () => { status.textContent = `${doc.shots.filter(x => x.done).length} of ${doc.shots.length} filmed`; };
   count();
+  if (shoot) send();
   const gapBox = h('div');
   const showGaps = () => {
     const m = shoot ? missing(doc) : [];
@@ -77,7 +80,7 @@ export function plan(doc, render) {
       x.care && h('p', { class: 'care' }, h('b', null, 'Take care'), rich(x.care)),
       refStrip(x.refs.map(id => doc.refs.find(r => r.id === id)).filter(Boolean)),
       h('a', { class: 'edit addref', href: base + 'refs/' + x.id }, 'Add a reference'),
-      shoot && h('label', { class: 'done' }, h('input', { type: 'checkbox', checked: x.done, disabled: !x.done && blocks(x).length > 0, onchange: e => { x.done = e.target.checked; store.save(doc); chips.get(x.id).classList.toggle('ok', x.done); count(); } }), `Shot ${i + 1} filmed`)));
+      shoot && h('label', { class: 'done' }, h('input', { type: 'checkbox', checked: x.done, disabled: !x.done && blocks(x).length > 0, onchange: e => { x.done = e.target.checked; store.save(doc); chips.get(x.id).classList.toggle('ok', x.done); count(); send(); } }), `Shot ${i + 1} filmed`)));
 
   // Anything scheduled between two runs of shots shows as a break between their cards.
   const breaks = new Map();
@@ -105,6 +108,7 @@ export function plan(doc, render) {
       doc.shots.map((x, i) => chip(x.id, i + 1, { class: 'chip' + (x.done ? ' ok' : blocks(x).length ? ' blocked' : ''), 'aria-label': `Shot ${i + 1}${blocks(x).length ? ', blocked' : ''}` })),
       late.map(x => chip(x.id, x.title)), lib.looks.length > 0 && chip('lights', 'Lights'))),
     shoot && clearBox(doc, render),
+    shoot && filmed,
     h('main', null,
       h('div', { class: 'band two' }, firstCheck.map(section), firstNotes.map(section),
         h('a', { class: 'quiet add', href: base + 'sections' }, 'Add or reorder lists')),

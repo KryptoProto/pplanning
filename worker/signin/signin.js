@@ -97,11 +97,19 @@ export class Keeper extends DurableObject {
   async #video(id) {
     try { const r = await this.env.POSTS.getByName('main').look(id); return { post: r.post || null, none: r.error }; } catch { return { post: null, none: 'source' }; }
   }
+  // What was filmed goes to the Videos site's server. Only what's named here is passed on.
+  async #clips({ set, date, shots, release }) {
+    if (!this.env.CLIPS) return { not: 'none' };
+    let r;
+    try { r = await this.env.CLIPS.fromShoot({ set: { id: set.id, name: set.name }, date, release, shots: shots.map(({ id, name }) => ({ id, name })) }); } catch { return { not: 'away' }; }
+    return r.no ? { not: r.no } : { added: r.added, had: r.had };
+  }
   async ask(path, o) {
     try {
       if (path === '/signin') return await this.#signIn(o);
       await this.#from(o, path);
       if (path === '/forget') return await this.#forget(o.all === true, o.device);
+      if (path === '/clips') return await this.#clips(o);
       if (path === '/post') return await this.#video(o.id);
       if (this.#live && this.#live.until - Date.now() > 10 * 60e3 && !o.again) return this.#code();
       return await (this.#busy ||= this.#renew().finally(() => { this.#busy = null; }));
@@ -109,9 +117,11 @@ export class Keeper extends DurableObject {
   }
 }
 
+const ID = /^[a-f0-9]{32}$/, named = (x, most) => !!x && ID.test(x.id) && typeof x.name === 'string' && !!x.name.trim() && x.name.length <= most;
+const parcel = o => named(o.set, 100) && /^(\d{4}-\d\d-\d\d)?$/.test(o.date) && ['', 'need', 'yes'].includes(o.release) && Array.isArray(o.shots) && o.shots.length > 0 && o.shots.length <= 60 && o.shots.every(x => named(x, 160));
 const KEY = /^[\w-]{87}$/, SHORT = /^[\w-]{22}$/, SIGN = /^[\w-]{86}$/;
 const right = (path, o) => path === '/signin' ? typeof o.code === 'string' && o.code.length < 1000 && /^[\w-]{43}$/.test(o.verifier) && KEY.test(o.key)
-  : ['/token', '/forget', '/post'].includes(path) && (path !== '/post' || typeof o.id === 'string' && /^\d{1,19}$/.test(o.id)) && SHORT.test(o.device) && Number.isSafeInteger(o.time) && SIGN.test(o.sign);
+  : ['/token', '/forget', '/post', '/clips'].includes(path) && (path !== '/clips' || parcel(o)) && (path !== '/post' || typeof o.id === 'string' && /^\d{1,19}$/.test(o.id)) && SHORT.test(o.device) && Number.isSafeInteger(o.time) && SIGN.test(o.sign);
 export default {
   async fetch(request, env) {
     const allow = { 'Access-Control-Allow-Origin': env.SITE, Vary: 'Origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
@@ -120,7 +130,7 @@ export default {
     const say = (status, body) => Response.json(body, { status, headers: allow });
     if (env.LIMIT && !(await env.LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') || '' })).success) return say(429, { why: 'busy' });
     const path = new URL(request.url).pathname, size = +request.headers.get('Content-Length');
-    if (request.method !== 'POST' || !size || size > 4096) return say(404, { why: 'error' });
+    if (request.method !== 'POST' || !size || size > (path === '/clips' ? 24000 : 4096)) return say(404, { why: 'error' });
     if (!env.GOOGLE_SECRET || !env.OWNER_EMAIL) return say(500, { why: 'setup' });
     let o;
     try { o = JSON.parse(await request.text()); if (!o || !right(path, o)) throw 0; } catch { return say(400, { why: 'error' }); }

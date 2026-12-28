@@ -41,6 +41,14 @@ async function drop() { try { sessionStorage.removeItem('planner-token'); localS
 export const renew = again => busy ||= signed('/token', { again: !!again }).then(keep).finally(() => { busy = null; });
 // Asks the helper which video files are in an X post.
 export const lookUp = id => signed('/post', { id }).catch(e => { throw e instanceof Ended ? e : e instanceof Away ? new Error('The planner couldn’t look up that post. Check your connection, then try again.') : new Error('The planner couldn’t look up that post. Try again in a minute.'); });
+// Lists filmed shots on the Videos site. That server is reached by the helper, so this page never talks to it.
+const NOT = { connect: 'Videos isn’t connected to your Google Drive. Open it and connect that first.', full: 'Your list on Videos is full.', none: 'Videos isn’t linked yet.' };
+export async function toVideos(parcel) {
+  let r;
+  try { if (!has()) throw new Ended(); r = await signed('/clips', parcel); } catch (e) { throw new Error(e instanceof Ended ? 'Sign in to Google Drive on this device first.' : 'The planner couldn’t reach Videos. Check your connection, then try again.'); }
+  if (r.not) throw new Error(NOT[r.not] || 'Videos didn’t take them. Try again in a minute.');
+  return r;
+}
 export async function forget(all) { if (has()) try { await signed('/forget', { all }); } catch (e) { if (all) throw e; } await drop(); }
 
 export async function begin(hint) {
