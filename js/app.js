@@ -65,6 +65,7 @@ function putBack() {
 let shut = false; // Nothing is drawn over the private page.
 function render() {
   if (shut) return;
+  document.documentElement.toggleAttribute('data-handed', !!vault.handed); // Hides the site menu while a co-star has the device.
   app.replaceChildren(...view().filter(Boolean));
   const here = app.querySelector('nav [aria-current]'); if (here) here.parentNode.scrollLeft = here.offsetLeft - 60;
   document.title = (app.querySelector('h1')?.textContent || 'Shoots') + ' | Shoot planner';
@@ -88,6 +89,7 @@ await locker.open();
 if (drive.ready && !owned()) { if (store.any() || locker.made() || locker.damaged()) own(); else { shut = true; await privatePage(app); shut = false; } }
 await photos.open([...store.all('shoot'), ...store.all('template')]);
 render();
+if (globalThis.SiteTabs) { const menu = document.createElement('site-tabs'); menu.setAttribute('site', 'pplanning'); document.body.before(menu); } // Shows nothing without the list my other sites save after sign-in.
 carryOn(render);
 drive.start(arrived, () => { document.getElementById('drive')?.replaceChildren(...driveBox().filter(Boolean)); if (document.getElementById('looking')) render(); });
 store.otherTab(render);

@@ -135,3 +135,9 @@ input[type=date]{-webkit-appearance:none;appearance:none;display:block;max-width
 .about{margin-top:48px;padding-top:20px;border-top:1px solid var(--ln);color:var(--dim);font-size:15px}.about a,.policy p a:not(.quiet){color:var(--amb)}.policy h2{margin-top:28px}.policy .pl{padding:0;list-style:none}
 .row.tight{margin:0;gap:8px;flex-wrap:nowrap;align-items:center}.linktext{width:100%;min-height:50px;padding:0 16px;border:0;border-radius:16px;background:var(--deep);color:var(--ink);font:inherit;text-overflow:ellipsis}progress{width:100%;height:14px;accent-color:var(--amb)}
 .update{display:inline-flex;align-items:center;gap:12px;min-height:56px;max-width:100%;border-radius:28px;padding:8px 24px 8px 18px;text-align:left;line-height:1.3}.update svg{flex:none;width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}.update[aria-busy]{cursor:default}.update[aria-busy] svg{animation:turn 1s linear infinite}@keyframes turn{to{rotate:1turn}}@media(prefers-reduced-motion:reduce){.update[aria-busy] svg{animation:none}}
+/* The menu of my other sites, at the top left. The top of each page moves down to clear it, and it goes while a co-star has the device. */
+[data-handed] site-tabs{display:none!important}
+:root:not([data-handed]):has(site-tabs:not([hidden])) #app{
+  >.top:first-child,>nav:first-child+main,>.joinhead:first-child{padding-top:calc(36px + env(safe-area-inset-top))}
+  >.edhead:first-child{padding-left:max(66px,calc((100% - 720px)/2))}
+}

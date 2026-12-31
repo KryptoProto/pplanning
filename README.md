@@ -32,3 +32,7 @@ Encrypted records use Argon2id and SHA-256 from [noble-hashes](https://github.co
 - Sign-in uses the authorization code flow with PKCE. Add `https://your-address/signin.html` as an authorized redirect URI in Google Cloud.
 - Each device signs its requests with a P-256 key that the browser won't export. Disconnecting the last device, or all of them, revokes access at Google.
 - New visitors see a page saying the site is private. That is for tidiness only. Nothing private is in this repo or on the site.
+
+## Site menu
+
+`menu/tabs.js` is an exact copy of the menu file in the `vibe` repo, kept here so the page only runs its own scripts. After changing it there, copy it here and raise `VERSION` in `sw.js`. It shows nothing until one of my other sites has saved its list, and it stays hidden while a co-star has the device.
