@@ -18,7 +18,19 @@ export function inUse(form) {
   const fill = t => t.replace(/[^.!?]*\{point:(\w+)\}[^.!?]*[.!?]?/g, (s, id) => at(id) ? s.replaceAll(`{point:${id}}`, at(id)) : '').trim();
   const point = f => f.options ? { ...f, options: f.options.map(o => ({ ...o, ...(o.text && { text: fill(o.text) }) })) } : f;
   for (const p of parts) for (const i of p.items) if (i.fields) i.fields = i.fields.map(point);
-  return structuredClone({ title: form.title, notes: form.notes, parts, sign: form.sign, age: form.age });
+  return structuredClone({ title: form.title, notes: form.notes, parts, sign: form.sign, age: form.age, ...(form.extra && !form.extra.off && { extra: form.extra }) });
+}
+// A site can have its own short form for co-stars. Its wording is imported like the release, never kept in this code.
+// It's needed when the release lets the footage go on that site, or doesn't ask where it may go.
+export function wantsExtra(form, a) {
+  if (!form.extra) return false;
+  const asked = form.parts.some(p => p.items.some(i => (i.fields || []).some(f => f.id === 'where')));
+  return !asked || a.where === 'any' || (a.where === 'only' && !!a[form.extra.site]);
+}
+// Sentences the site's form repeats are left out of the release while both are signed. On its own, the release keeps them.
+export function pointText(form, i, a) {
+  if (!i.text || !wantsExtra(form, a)) return i.text;
+  return form.extra.covers.reduce((t, s) => t.replace(s, ' '), i.text).replace(/ {2,}/g, ' ').trim() || i.text;
 }
 // Points that mention other points by number, when those numbers may have changed since the wording was last checked.
 export const mentions = (form, i) => (i.text?.match(/\b[1-9]\d?\b/g) || []).some(x => +x <= form.parts.flatMap(p => p.items).filter(q => q.n).length);

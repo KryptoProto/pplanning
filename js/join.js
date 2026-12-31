@@ -3,12 +3,13 @@ import * as locker from './locker.js';
 import { draw, redraw } from './photos.js';
 import { readBarcode, differs, usIssuer, byFederal, ID_TYPES, ISSUERS, FEDERAL } from './idcard.js';
 import { h, field, select, longDate, listText, toast, saveFile, pickFile } from './ui.js';
-import { vault, formFor, adultOn, idValidOn, filmDate, shootOf, now, log, applyAnswers, shotFacts, SAID } from './records.js';
+import { vault, formFor, adultOn, idValidOn, filmDate, shootOf, now, log, applyAnswers, shotFacts, extraFacts, extraSigned, SAID } from './records.js';
+import { wantsExtra } from './formparts.js';
 import { validEmail } from './footage.js';
 import { performerSigns, releasePdf, pdfName } from './release.js';
-import { formBody, shotBody, unanswered, signPad, idPhoto, paperButton } from './form.js';
+import { formBody, shotBody, extraBody, unanswered, signPad, idPhoto, paperButton } from './form.js';
 
-export const at = new Map();
+export const at = new Map(), LAST = 6; // The step where they sign and finish. The one after it says thank you.
 const NOT_US = 'This needs an ID issued in the US, such as a driver license, state ID or US passport.';
 // A value from an older record stays in the list, so opening the page never changes it.
 export const idKind = (value, set) => select('ID type', [['', 'Choose one'], ...[...new Set([...ID_TYPES, value].filter(Boolean))].map(x => [x, x])], value || '', set);
@@ -36,20 +37,21 @@ async function addId(r, side, note, keep) {
 // `away` is set when this runs on a co-star's own phone, from their link.
 export function joinPage(id, render, away) {
   const r = away ? away.r : vault.records.find(x => x.id === id), keep = away || here;
-  if (!r || (r.sentAt && at.get(id) !== 6)) return [h('main', { class: 'band' }, h('h1', null, 'This link has been used'), h('p', { class: 'sub' }, 'Ask the person who sent it for a new one.'), h('a', { class: 'btn', href: '#/records' }, 'Back to records'))];
+  if (!r || (r.sentAt && at.get(id) !== LAST + 1)) return [h('main', { class: 'band' }, h('h1', null, 'This link has been used'), h('p', { class: 'sub' }, 'Ask the person who sent it for a new one.'), h('a', { class: 'btn', href: '#/records' }, 'Back to records'))];
   const form = formFor(r), doc = away ? away.doc : shootOf(r), date = away ? away.doc.date : filmDate(r), a = r.answers;
-  if (!r.sentAt && at.get(id) === 6) at.delete(id); // A new version starts from the beginning.
+  if (!r.sentAt && at.get(id) === LAST + 1) at.delete(id); // A new version starts from the beginning.
   if (!r.sentAt && doc) a.date = doc.date || '';
-  const step = at.get(id) || 0;
+  // The site's own form is a step only when the footage may go there.
+  const also = () => wantsExtra(form, a), step = at.get(id) === 5 && !also() ? LAST : at.get(id) || 0, extra = form.extra;
   const go = n => { at.set(id, n); away?.save(); render(); scrollTo({ top: 0, behavior: 'instant' }); };
   const errors = h('div', { role: 'alert' }), leftOut = () => (doc?.shots || []).map((x, i) => !r.shots[x.id] && String(i + 1)).filter(Boolean);
   // Links made before shot answers were part of the release are signed the way they were made.
   const shown = () => away?.doc.plain ? null : shotFacts(doc);
   const stop = list => { errors.replaceChildren(...(list.length ? [h('p', { class: 'care' }, list.join(' '))] : [])); if (list.length) errors.scrollIntoView({ block: 'center' }); return list.length > 0; };
-  const names = ['Start', 'Your details', 'Shot list', 'Release', 'Photo ID', 'Sign'];
+  const names = ['Start', 'Your details', 'Shot list', 'Release', 'Photo ID', ...(also() ? [extra.name] : []), 'Sign'], steps = names.length - 1, nth = Math.min(step, steps), before = step === LAST && !also() ? 4 : step - 1;
   const page = (title, intro, body, next, label = 'Next') => [
-    h('header', { class: 'joinhead' }, h('div', null, h('p', null, step ? `Step ${step} of 5: ${names[step]}` : 'Invitation'), step > 0 && h('div', { class: 'steps' }, [1, 2, 3, 4, 5].map(i => h('i', { class: i <= step ? 'on' : null }))))),
-    h('main', { class: 'band form join' }, h('h1', null, title), intro && h('p', { class: 'sub' }, intro), body, errors, h('div', { class: 'row' }, step > 0 && h('button', { type: 'button', class: 'quiet', onclick: () => go(step - 1) }, 'Back'), h('button', { type: 'button', class: 'main', onclick: next }, label)),
+    h('header', { class: 'joinhead' }, h('div', null, h('p', null, step ? `Step ${nth} of ${steps}: ${names[nth]}` : 'Invitation'), step > 0 && h('div', { class: 'steps' }, names.slice(1).map((_, i) => h('i', { class: i < nth ? 'on' : null }))))),
+    h('main', { class: 'band form join' }, h('h1', null, title), intro && h('p', { class: 'sub' }, intro), body, errors, h('div', { class: 'row' }, step > 0 && h('button', { type: 'button', class: 'quiet', onclick: () => go(before) }, 'Back'), h('button', { type: 'button', class: 'main', onclick: next }, label)),
       h('p', { class: 'saved' }, vault.demo ? 'Practice mode. Use made-up details only. Nothing is saved or sent.' : away ? 'Everything you enter is encrypted on this phone. Nothing is sent until you sign.' : 'Everything you enter is encrypted on this device.'),
       vault.handed && h('button', { type: 'button', class: 'quiet', onclick: () => locker.lock() }, 'Stop, and lock this device’s records'))];
 
@@ -98,25 +100,41 @@ export function joinPage(id, render, away) {
       const e = [['front', 'Add the front of your ID.'], ['back', 'Add the back of your ID. For a passport, photograph the signature page.'], ['idType', 'Add the ID type.'], ['idIssuer', 'Add who issued it.'], ['idNumber', 'Add the ID number.'], ['idExpiry', 'Add the expiry date.']].filter(([k]) => !r[k]).map(x => x[1]);
       if (r.idExpiry && !idValidOn(r.idExpiry, date || now().slice(0, 10))) e.push('This ID expires before the filming date. Use one that will still be valid.');
       if (r.idIssuer && !usIssuer(r.idIssuer)) e.push(NOT_US);
-      if (!stop(e)) go(5);
+      if (!stop(e)) go(also() ? 5 : LAST);
     });
   }
+  // Their ID details are already in it, so there's nothing to type twice. Changing any of them later asks for this signature again.
   if (step === 5) {
+    let sig = null;
+    const facts = extraFacts(r), signed = extraSigned(r);
+    if (!signed) r.extra = null;
+    return page(extra.name, 'This form comes from the site. It’s separate from the producer’s release, so it has its own signature. Your details are filled in from the last step.', [
+      paperButton(), h('div', { class: 'sheet' }, extraBody(extra, { facts, ...(signed && { signed: r.extra.signed }) })),
+      signed ? h('button', { type: 'button', class: 'quiet', onclick: () => { r.extra = null; render(); } }, 'Sign again') : [signPad(extra.sign, v => { sig = v; }, r.legal), h('p', { class: 'sub' }, 'The date is added when you sign.')]],
+    () => {
+      if (!signed && stop(sig ? [] : ['Add your signature, and tick the box if there is one.'])) return;
+      if (!signed) r.extra = { facts, signed: { ...sig, at: now() } };
+      go(LAST);
+    }, signed ? 'Next' : 'Sign and continue');
+  }
+  if (step === LAST) {
     let sig = null, initials = r.signed?.initials || '';
     return page('Sign', form.sign.text, [
-      h('details', { class: 'fold' }, h('summary', null, 'Read the release again'), paperButton(), h('div', { class: 'sheet' }, formBody(form, a, 'read'), shotBody(shown()?.map(x => ({ ...x, said: r.shots[x.id] }))))),
+      h('details', { class: 'fold' }, h('summary', null, 'Read the release again'), paperButton(), h('div', { class: 'sheet' }, formBody(form, a, 'read'), shotBody(shown()?.map(x => ({ ...x, said: r.shots[x.id] }))), also() && r.extra && extraBody(extra, r.extra))),
       shown()?.length > 0 && h('p', { class: 'sub' }, 'Your answer to each shot is part of what you sign.'),
       field(form.sign.initials[0], initials, v => { initials = v; }, { class: 'short' }), signPad(form.sign.performer, v => { sig = v; }, a.performer),
       h('p', { class: 'sub' }, 'The date and time are added when you sign.')],
     async () => {
       const e = []; if (!a.date) e.push('The producer hasn’t set the filming date yet, so this can’t be signed.'); if (!initials.trim()) e.push('Add your initials.'); if (!sig) e.push('Add your signature, and tick the box if there is one.');
       const left = leftOut(); if (left.length) e.push(`Go back to the shot list and answer shot ${listText(left)}.`);
+      if (also() && !extraSigned(r)) e.push(`Go back and sign the ${extra.name}.`);
       if (stop(e)) return;
+      if (!also()) r.extra = null;
       await performerSigns(r, { ...sig, initials: initials.trim() }, shown()); r.sentAt = r.signed.at;
       if (away) return away.finish();
       log(r, 'Details, ID and signed release received'); applyAnswers(r);
       try { await locker.sweep(); } catch (x) { return toast(x.message); }
-      go(6);
+      go(LAST + 1);
     }, vault.demo || away ? 'Sign and send' : 'Sign');
   }
   return [h('main', { class: 'band form join' }, h('h1', null, vault.demo ? 'All sent' : 'All done'), h('p', null, `Thank you, ${r.invitee}. ${a.producer} will check your details and sign the release too.`),

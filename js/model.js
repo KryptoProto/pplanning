@@ -3,7 +3,7 @@ import { uid, safeUrl, listText, plural } from './ui.js';
 import * as store from './store.js';
 import { TYPES, NUMBERS, WORDS, TONES, usesPhone, lensOf, cameraOf } from './gear.js';
 import { isPhoto, pack, unpack, usedIn } from './photos.js';
-export const FORMAT = 'shoot-planner', FORMAT_VERSION = 7; // 7 added what happens in each shot. 6 added point numbers that fill in by themselves. 5 added answers a choice depends on. 4 added switches and sections to the release form, and a plan's own form. 2 added cameras, lenses and light limits. 3 added the release form.
+export const FORMAT = 'shoot-planner', FORMAT_VERSION = 8; // 8 added a site's own form for co-stars. 7 added what happens in each shot. 6 added point numbers that fill in by themselves. 5 added answers a choice depends on. 4 added switches and sections to the release form, and a plan's own form. 2 added cameras, lenses and light limits. 3 added the release form.
 
 export const library = () => store.get('library') || { id: 'library', kind: 'library', gear: [], looks: [] };
 // Furniture for the room diagram. `turn` counts quarter turns; at 0 the back is toward the top wall.
@@ -110,6 +110,13 @@ export function cleanPlan(d) {
 }
 // The release form's wording lives in the library, never in this site's code. A form with a missing part is refused.
 const NEEDED = ['performer', 'stage', 'producer', 'date', 'place', 'limits', 'pay', 'takedown'];
+const EXTRA_ROWS = ['idType', 'legal', 'dob', 'idNumber', 'idIssuer'];
+export function cleanExtra(x) {
+  const words = v => arr(v).map(t => str(t, 3000)).filter(Boolean), rows = arr(x?.rows).map(r => [str(r?.[0], 20), str(r?.[1], 200)]).filter(r => EXTRA_ROWS.includes(r[0]) && r[1]);
+  const o = { name: str(x?.name, 60), title: str(x?.title, 200), site: str(x?.site, 40), creator: str(x?.creator, 200), intro: str(x?.intro, 3000), points: words(x?.points), idTitle: str(x?.idTitle, 300), rows, end: str(x?.end, 3000), sign: str(x?.sign, 100), covers: words(x?.covers), ...(x?.off === true && { off: true }) };
+  if (!o.name || !o.title || !/^[a-z]\w{0,39}$/i.test(o.site) || !o.creator || !o.intro.includes('{creator}') || !o.end || !o.sign || rows.length !== EXTRA_ROWS.length) throw new Error('That form for co-stars can’t be used, because part of it is missing.');
+  return o;
+}
 export function cleanForm(f) {
   const bad = why => new Error(`That release form can’t be used: ${why}.`), ids = [];
   const id = v => { if (typeof v !== 'string' || !/^[a-z]\w{0,39}$/i.test(v) || v in {}) throw bad('one of its fields has no proper name'); ids.push(v); return v; };
@@ -124,6 +131,7 @@ export function cleanForm(f) {
   const words = v => arr(v).map(x => str(x, 500)), name = (v, d) => /^[\w-]{1,40}$/.test(v || '') ? v : d;
   const out = { title: str(f?.title, 200), notes: words(f?.notes), parts: arr(f?.parts).map((p, a) => ({ id: name(p?.id, `p${a}`), title: str(p?.title, 300), ...(p?.off === true && { off: true }), ...(p?.own === true && { own: true }), items: arr(p?.items).map((i, b) => ({ id: name(i?.id, `p${a}i${b}`), ...(i?.off === true && { off: true }), ...(i?.own === true && { own: true }), ...(typeof i?.seen === 'string' && { seen: str(i.seen, 9000) }), ...(Number.isFinite(i?.n) && { n: i.n }), ...(i?.text && { text: str(i.text, 20000) }), ...(Array.isArray(i?.fields) && { fields: i.fields.slice(0, 100).map(x => field(x)) }) })) })),
     sign: { title: str(f?.sign?.title, 200), text: str(f?.sign?.text), performer: str(f?.sign?.performer, 200), producer: str(f?.sign?.producer, 200), initials: words(f?.sign?.initials).slice(0, 2) },
+    ...(f?.extra && { extra: cleanExtra(f.extra) }),
     age: { title: str(f?.age?.title, 200), notes: words(f?.age?.notes), text: str(f?.age?.text), rows: arr(f?.age?.rows).map(r => words(r).slice(0, 3)), attached: words(f?.age?.attached).slice(0, 2), signed: str(f?.age?.signed, 200) } };
   const lost = NEEDED.filter(k => !ids.includes(k));
   if (lost.length) throw bad(`it has no ${listText(lost)} field`);
@@ -166,8 +174,18 @@ export function importFile(text) {
   if (f?.format === 'shoot-form') {
     if (f.formatVersion > 2) throw new Error('That form was made for a newer version of the planner. Update this site, then import it again.');
     const lib = structuredClone(library()), form = { ...cleanForm(f), at: new Date().toISOString() };
+    if (!form.extra && lib.form?.extra) form.extra = lib.form.extra;
     if (lib.form && JSON.stringify({ ...lib.form, at: 0 }) !== JSON.stringify({ ...form, at: 0 })) lib.formBefore = lib.form;
     store.save({ ...lib, form });
+    return 'form';
+  }
+  // Adds a site's own form for co-stars beside the release, in the main form and in any shoot that has its own.
+  if (f?.format === 'shoot-form-extra') {
+    if (f.formatVersion > 1) throw new Error('That form was made for a newer version of the planner. Update this site, then import it again.');
+    const lib = structuredClone(library()), at = new Date().toISOString(), extra = cleanExtra(f.extra), put = form => ({ ...form, at, extra: structuredClone(extra) });
+    if (!lib.form) throw new Error('Import your release form first, then this one.');
+    store.save({ ...lib, form: put(lib.form) });
+    for (const d of [...store.all('shoot'), ...store.all('template')]) if (d.form) { d.form = put(d.form); store.save(d); }
     return 'form';
   }
   // Replaces one point and leaves the rest of the form, and any changes you made to it, alone.

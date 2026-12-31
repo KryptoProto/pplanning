@@ -3,7 +3,8 @@ import { h, s, field, choice, pickFile, toast } from './ui.js';
 import { draw } from './photos.js';
 import { shortDate, when, formFor, SAID } from './records.js';
 import { photo } from './locker.js';
-import { content, ageValues, howSigned } from './release.js';
+import { content, ageValues, howSigned, extraBlanks, extraRow } from './release.js';
+import { pointText } from './formparts.js';
 
 const walk = function* (fields) { for (const f of fields || []) { yield f; for (const o of f.options || []) yield* walk(o.fields); } };
 export const allFields = form => form.parts.flatMap(p => p.items.flatMap(i => [...walk(i.fields)]));
@@ -42,8 +43,11 @@ function answer(f, a) {
 }
 export function formBody(form, a, mode, changed = () => {}) {
   const read = f => mode === 'read' || (mode === 'costar' && (f.by === 'producer' || f.by === 'details'));
+  // Saying where the footage may go can change which sentences this form needs, so they follow the answer.
+  const texts = [], say = i => { const p = h('p', null, pointText(form, i, a)); texts.push([p, i]); return p; }, tell = changed;
+  changed = id => { if (id === 'where' || id === form.extra?.site) for (const [p, i] of texts) p.textContent = pointText(form, i, a); tell(id); };
   return form.parts.map(p => h('section', { class: 'paper' }, p.title && h('h3', null, p.title), p.items.map(i => h('div', { class: 'point' + (i.n ? '' : ' plain') }, i.n && h('b', { class: 'num' }, i.n + '.'),
-    h('div', null, i.text && h('p', null, i.text), (i.fields || []).map(f => read(f) ? answer(f, a) : input(f, a, changed)))))));
+    h('div', null, i.text && say(i), (i.fields || []).map(f => read(f) ? answer(f, a) : input(f, a, changed)))))));
 }
 
 // The release opens dark. Saved copies are always light, like paper.
@@ -112,13 +116,18 @@ export function signPad(label, done, name = '') {
   show(first);
   return h('div', { class: 'pad' }, choice(label, [first, 'Attach'], first, show), box);
 }
-const signature = (label, x) => h('div', { class: 'signed' }, h('span', null, label), x ? h('img', { src: x.image, alt: 'Signature' }) : h('p', { class: 'blank' }, 'Not signed yet'), x && h('small', null, `${when(x.at)}. Initials ${x.initials}.${x.method ? ` ${howSigned(x)}.` : ''}`));
+const signature = (label, x) => h('div', { class: 'signed' }, h('span', null, label), x ? h('img', { src: x.image, alt: 'Signature' }) : h('p', { class: 'blank' }, 'Not signed yet'), x && h('small', null, `${when(x.at)}.${x.initials ? ` Initials ${x.initials}.` : ''}${x.method ? ` ${howSigned(x)}.` : ''}`));
 // The shots as they were shown, with the answers that are signed along with the release.
 export const shotBody = shots => shots?.length > 0 && h('section', { class: 'paper' }, h('h3', null, 'Shot list and answers'), shots.map((x, i) => h('div', { class: 'point' }, h('b', { class: 'num' }, `${i + 1}.`), h('div', null, h('p', null, h('b', null, x.name || 'Untitled shot')), x.what && h('p', null, x.what), h('div', { class: 'ans' }, h('span', null, 'Answer'), h('b', null, SAID[x.said] || 'None'))))));
+// The site's own form for co-stars. `x` has what they filled in and, once they sign, their signature.
+export function extraBody(e, x) {
+  return h('section', { class: 'paper' }, h('h3', null, e.title), h('p', null, extraBlanks(e, x.facts)), h('ul', { class: 'pl' }, e.points.map(p => h('li', null, p))), h('h4', null, e.idTitle),
+    e.rows.map(([k, l]) => h('div', { class: 'ans' }, h('span', null, l), h('b', null, extraRow(k, x.facts[k]) || 'Left blank'))), h('p', { class: 'after-id' }, e.end), 'signed' in x && h('div', { class: 'signs' }, signature(e.sign, x.signed)));
+}
 export function releaseView(r) {
   const c = content(r), f = c.form;
   return h('div', null, paperButton(), h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. ')), f.shoot && h('p', null, h('b', null, `Shoot: ${f.shoot}`))), formBody(f, c.answers, 'read'), shotBody(c.shots),
-    h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text), h('div', { class: 'signs' }, signature(f.sign.performer, c.signed), signature(f.sign.producer, c.countersigned)))));
+    h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text), h('div', { class: 'signs' }, signature(f.sign.performer, c.signed), signature(f.sign.producer, c.countersigned))), c.extra && extraBody(f.extra, c.extra)));
 }
 export function ageView(r) {
   const f = formFor(r).age, v = ageValues(r);

@@ -107,7 +107,7 @@ export const sweep = () => queue(async () => {
   if (any) onSave();
 });
 
-const SIGNING = ['signed', 'countersigned', 'locked', 'form', 'sentAt'];
+const SIGNING = ['signed', 'countersigned', 'locked', 'form', 'sentAt', 'extra'];
 const label = { legal: 'legal name', dob: 'date of birth', others: 'other names', otherNames: 'other names', idType: 'ID type', idIssuer: 'ID issuer', idNumber: 'ID number', idExpiry: 'ID expiry date', email: 'email', copyAt: 'where the videos are kept', invitee: 'name on the invitation' };
 const rank = b => (b.version || 0) * 8 + (b.locked ? 4 : 0) + (b.countersigned ? 2 : 0) + (b.signed ? 1 : 0) + (b.checked ? 1 : 0);
 // Two devices changed the same record. Lists are joined, a No always wins, and anything else that differs is written into the history.

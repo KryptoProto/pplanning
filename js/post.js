@@ -3,6 +3,8 @@
 import { INBOX } from './config.js';
 import { seal, unseal, random, sha256, utf8, text, aes } from './crypt.js';
 import { allFields, unanswered } from './form.js';
+import { extraFacts } from './records.js';
+import { wantsExtra } from './formparts.js';
 import { validEmail } from './footage.js';
 
 export const to64 = b => { let s = ''; for (const x of new Uint8Array(b)) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -58,7 +60,7 @@ export async function openWith(open64, lock64, id, data) {
 const PERSON = ['legal', 'dob', 'others', 'otherNames', 'idType', 'idIssuer', 'idNumber', 'idExpiry', 'email'], SCAN = ['name', 'first', 'last', 'dob', 'expiry', 'number', 'issuer', 'type'];
 // Details, then both photos, each with its length in front.
 export function bundle(r, front, back) {
-  const o = { v: r.shown ? 2 : 1, person: Object.fromEntries(PERSON.map(k => [k, r[k] || ''])), scan: r.scan ? Object.fromEntries(SCAN.map(k => [k, r.scan[k] || ''])) : null, answers: r.answers, shots: r.shots, signed: r.signed };
+  const o = { v: r.form.extra ? 3 : r.shown ? 2 : 1, person: Object.fromEntries(PERSON.map(k => [k, r[k] || ''])), scan: r.scan ? Object.fromEntries(SCAN.map(k => [k, r.scan[k] || ''])) : null, answers: r.answers, shots: r.shots, signed: r.signed, ...(r.extra && { extra: r.extra.signed }) };
   const list = [utf8(JSON.stringify(o)), front, back], out = new Uint8Array(list.reduce((n, b) => n + 4 + b.length, 0)), v = new DataView(out.buffer);
   let at = 0;
   for (const b of list) { v.setUint32(at, b.length); out.set(b, at + 4); at += 4 + b.length; }
@@ -88,19 +90,26 @@ export function readBundle(data, sent) {
   if (o.v !== (sent.v || 1)) no('it came from a different version of the planner');
   const person = words(o.person, PERSON, 600), a = {};
   if (!person.legal.trim() || !day(person.dob) || !day(person.idExpiry) || !person.idNumber.trim() || (person.email && !validEmail(person.email))) no('some details are missing');
-  const allowed = new Set([...fields.flatMap(f => [f.id, f.id + 'More']), 'date', 'producer', 'place', 'performer', 'stage']);
+  const allowed = new Set([...fields.flatMap(f => [f.id, f.id + 'More']), 'date', 'producer', 'place', 'performer', 'stage', 'creator']);
   for (const [k, x] of Object.entries(o.answers)) { if (!allowed.has(k) || !(typeof x === 'boolean' || (typeof x === 'string' && x.length <= 5000))) no('an answer doesn’t belong to your form'); a[k] = x; }
   // What the producer wrote can't come back different.
-  const fixed = new Set(['date', 'producer', 'place', ...form.parts.flatMap(p => p.items).flatMap(i => i.fields || []).filter(f => f.by === 'producer').flatMap(f => allFields({ parts: [{ items: [{ fields: [f] }] }] }).flatMap(x => [x.id, x.id + 'More']))]);
+  const fixed = new Set(['date', 'producer', 'place', 'creator', ...form.parts.flatMap(p => p.items).flatMap(i => i.fields || []).filter(f => f.by === 'producer').flatMap(f => allFields({ parts: [{ items: [{ fields: [f] }] }] }).flatMap(x => [x.id, x.id + 'More']))]);
   for (const k of fixed) if ((a[k] || '') !== (sent.answers[k] || '')) no('something you wrote came back changed');
   if (a.performer !== person.legal || unanswered(form, a).length) no('the release isn’t fully filled in');
   const shots = {}; for (const { id } of sent.shots) { if (!['ok', 'talk', 'no'].includes(o.shots[id])) no('a shot has no answer'); shots[id] = o.shots[id]; }
-  const s = o.signed, pic = typeof s?.image === 'string' && s.image.length < 2e6 && s.image.match(/^data:image\/(?:png|jpeg);base64,([A-Za-z0-9+/]+=*)$/);
-  if (!pic || !picture(from64(pic[1]), ['png', 'jpeg'], 2500) || !['drawn', 'typed', 'attached'].includes(s.method) || !/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(s.at) || isNaN(Date.parse(s.at)) || !/^[0-9a-f]{64}$/.test(s.hash)) no('the signature is missing or damaged');
-  const signed = { image: s.image, method: s.method, at: s.at, hash: s.hash, initials: words(s, ['initials'], 20).initials, ...(s.method === 'typed' && words(s, ['typed'], 600)) };
+  const signature = s => {
+    const pic = typeof s?.image === 'string' && s.image.length < 2e6 && s.image.match(/^data:image\/(?:png|jpeg);base64,([A-Za-z0-9+/]+=*)$/);
+    if (!pic || !picture(from64(pic[1]), ['png', 'jpeg'], 2500) || !['drawn', 'typed', 'attached'].includes(s.method) || !/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(s.at) || isNaN(Date.parse(s.at))) no('a signature is missing or damaged');
+    return { image: s.image, method: s.method, at: s.at, ...(s.method === 'typed' && words(s, ['typed'], 600)) };
+  };
+  const signed = { ...signature(o.signed), hash: o.signed.hash, initials: words(o.signed, ['initials'], 20).initials };
+  if (!/^[0-9a-f]{64}$/.test(signed.hash)) no('the signature is missing or damaged');
   if (!signed.initials.trim()) no('the initials are missing');
+  if (!!o.extra !== wantsExtra(form, a)) no(o.extra ? 'it has a form that wasn’t asked for' : `the ${form.extra.name} is missing`);
+  // What that form says comes from their details and your account name, so it can't differ from either.
+  const extra = o.extra ? { facts: extraFacts({ ...person, answers: a }), signed: signature(o.extra) } : null;
   for (const b of list.slice(1)) if (b.length > 6e6 || !picture(b, ['jpeg'], 6000)) no('an ID photo is damaged');
-  return { person, scan: o.scan ? words(o.scan, SCAN, 300) : null, answers: a, shots, signed, front: list[1], back: list[2] };
+  return { person, scan: o.scan ? words(o.scan, SCAN, 300) : null, answers: a, shots, signed, extra, front: list[1], back: list[2] };
 }
 export const STEP = 2 ** 20, MOST = 12;
 export { sha256 };

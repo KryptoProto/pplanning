@@ -3,14 +3,14 @@ import { h, field, ask, pick, toast, plural, uid } from './ui.js';
 import * as store from './store.js';
 import { vault } from './records.js';
 import { library } from './model.js';
-import { formBody, paperButton } from './form.js';
+import { formBody, extraBody, paperButton } from './form.js';
 import { frame, remover } from './edit.js';
 import { sortable } from './sortable.js';
 import { always, partOn, itemOn, inUse, numberOf, order, mentions, stale } from './formparts.js';
 
 const toggle = (label, on, set) => h('label', { class: 'done' }, h('input', { type: 'checkbox', checked: on, onchange: e => set(e.target.checked) }), label);
 const fixed = () => h('small', { class: 'sub fixed' }, 'Always on');
-const reader = form => { const box = h('div'); return h('details', { class: 'fold', ontoggle: e => { if (e.target.open) { const f = inUse(form); box.replaceChildren(paperButton(), h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. '))), formBody(f, {}, 'read'), h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text)))); } } }, h('summary', null, 'Read it as your co-star will'), box); };
+const reader = form => { const box = h('div'); return h('details', { class: 'fold', ontoggle: e => { if (e.target.open) { const f = inUse(form); box.replaceChildren(paperButton(), h('div', { class: 'sheet' }, h('div', { class: 'paper head' }, h('h2', null, f.title), h('p', null, f.notes.join('. '))), formBody(f, {}, 'read'), h('section', { class: 'paper' }, h('h3', null, f.sign.title), h('p', null, f.sign.text)), f.extra && extraBody(f.extra, { facts: { creator: '________' } }))); } } }, h('summary', null, 'Read it as your co-star will'), box); };
 const lawyer = () => h('p', { class: 'draftnote' }, 'The planner doesn’t write or check legal wording. Have a lawyer review the form after you change it. Releases that are already signed never change.');
 
 export function formPage(who, partId, render) {
@@ -38,6 +38,8 @@ export function formPage(who, partId, render) {
     h('div', { class: 'row' }, h('button', { class: 'main', onclick: () => { const x = { id: uid().slice(0, 12), title: '', own: true, items: [] }; form.parts.push(x); save(); location.hash = `${here}/${x.id}`; } }, 'Add section')),
     h('p', { class: 'sub' }, 'Signatures and the age record always come at the end.'),
     h('details', { class: 'fold' }, h('summary', null, 'Title and signature wording'), h('div', { class: 'task' }, field('Form title', form.title, v => { if (v.trim()) { form.title = v; save(); } }), field('Words above the signatures', form.sign.text, v => { form.sign.text = v; save(); }, { rows: 3 }))),
+    form.extra && h('section', { class: 'task' }, h('h2', null, form.extra.name), h('p', { class: 'sub' }, 'The site’s own form, in its own words, so the wording can’t be edited here. Co-stars sign it after the release when the footage may go on that site. You don’t sign it. Anything it repeats is left out of the release they sign with it.'),
+      toggle('Ask co-stars to sign it', !form.extra.off, v => { if (v) delete form.extra.off; else form.extra.off = true; save(true); })),
     reader(form),
     doc && h('div', { class: 'row end' }, h('button', { class: 'danger', onclick: async () => { if (!await ask({ title: 'Go back to the main form?', text: 'This shoot’s own version is deleted. Signed releases keep the wording they were signed with.', action: 'Use main form', danger: true })) return; delete doc.form; store.save(doc); render(); } }, 'Use the main form instead')),
   ]);

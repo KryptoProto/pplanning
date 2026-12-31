@@ -1,6 +1,6 @@
 // A co-star's own phone, opened from their link. It never touches the vault, plans or Google Drive.
 import { h, uid, toast, saveFile } from './ui.js';
-import { joinPage, at } from './join.js';
+import { joinPage, at, LAST } from './join.js';
 import { releasePdf, pdfName } from './release.js';
 import { seal, unseal, utf8, text, sha256 } from './crypt.js';
 import { talk, keysOf, openInvite, lockTo, bundle, readBundle, LINK, STEP, MOST, Offline } from './post.js';
@@ -99,12 +99,12 @@ async function begin() {
       phase = 'gone'; note = now.state; await clear(); return;
     }
     try { inv = { ...await openInvite(keys.box, id, now.box), until: now.until }; } catch { phase = 'gone'; note = 'bad'; return; }
-    if (![1, 2].includes(inv.v)) throw new Error('This invitation needs a newer version of the page. Close it and open the link again.');
+    if (![1, 2, 3].includes(inv.v)) throw new Error('This invitation needs a newer version of the page. Close it and open the link again.');
     if (had?.digest) { pack = await load('pack'); if (pack && await sha256(pack) === had.digest) { r = had.r; digest = had.digest; phase = 'sending'; setTimeout(send); return; } had = null; }
     const old = had?.r;
     r = old || { id, shoot: 'guest', shootName: inv.shoot, invitee: inv.invitee, legal: '', dob: '', others: '', shots: {}, files: [], version: inv.version, history: [], answers: { ...inv.answers } };
     r.form = inv.form; r.version = inv.version;
-    if (old) { at.set(id, Math.min(old.legal ? had.step : 0, 5)); if (old.legal) toast('Your earlier answers are still here.'); }
+    if (old) { at.set(id, Math.min(old.legal ? had.step : 0, LAST)); if (old.legal) toast('Your earlier answers are still here.'); }
     phase = 'fill';
   } catch (e) { phase = 'offline'; note = e instanceof Offline ? 'There’s no connection right now. Check it, then try again.' : e.message; } finally { render(); }
 }

@@ -6,8 +6,8 @@ import { hex } from './crypt.js';
 import { openFirst, lockScreen, inTheWay, vaultTools, plainWarning } from './lockscreen.js';
 import { differs, usIssuer } from './idcard.js';
 import * as store from './store.js';
-import { vault, checks, clearToFilm, onTheDay, agreed, toPost, ownStep, unsettled, usId, folderName, shootOf, shootName, shortDate, when, keepUntil, keepDates, invite, log, now, idFacts, idChecked, formOf, formFor, applyAnswers, saidNoGone } from './records.js';
-import { producerSigns, halfSigned, releasePdf, pdfName } from './release.js';
+import { vault, checks, clearToFilm, onTheDay, agreed, toPost, ownStep, unsettled, usId, folderName, shootOf, shootName, shortDate, when, keepUntil, keepDates, invite, log, now, idFacts, idChecked, formOf, formFor, applyAnswers, saidNoGone, extraDue, extraSigned } from './records.js';
+import { producerSigns, halfSigned, releasePdf, extraPdf, pdfName } from './release.js';
 import { idKind, idFrom } from './join.js';
 import { releaseView, ageView, idPhoto, signPad, allFields, input, answerText } from './form.js';
 import { tabs } from './home.js';
@@ -45,7 +45,7 @@ function putBack(r, render) { r.off = null; if (r.sentAt) applyAnswers(r); log(r
 // The signed version stays as it is, and the next one starts without signatures.
 async function newVersion(r) {
   const half = await halfSigned(r);
-  (r.old ||= []).push({ version: r.version, locked: r.locked, ...(half && { half }), ...(r.before && { before: r.before }), ...(r.after && { after: r.after }) }); r.version++; r.signed = r.countersigned = r.locked = r.form = r.shown = r.before = r.after = null; r.sentAt = null; log(r, `Version ${r.version} started`);
+  (r.old ||= []).push({ version: r.version, locked: r.locked, ...(half && { half }), ...(r.before && { before: r.before }), ...(r.after && { after: r.after }) }); r.version++; r.signed = r.countersigned = r.locked = r.form = r.shown = r.extra = r.before = r.after = null; r.sentAt = null; log(r, `Version ${r.version} started`);
 }
 const nextSigning = r => { if (r.me) location.hash = '#/join/' + r.id; else if (vault.demo) handOver(r); else location.hash = '#/records/link/' + r.id; };
 const people = (r, render, more = []) => menu(`More for ${r.legal || r.invitee}`, [...more, ['Edit details', () => { location.hash = '#/records/edit/' + r.id; }], [isBare(r) ? 'Remove from shoot' : 'Take off shoot', () => takeOff(r, render), true]]);
@@ -59,14 +59,14 @@ export function editPage(id, render) {
   const f = (k, o) => field(names[k], v[k], x => { v[k] = x; }, o), was = k => (k === 'stage' ? r.answers.stage : r[k]) || '', label = k => allFields(form).find(x => x.id === k).label;
   const save = async () => {
     for (const k in v) v[k] = v[k].trim();
-    const changed = Object.keys(v).filter(k => v[k] !== was(k)), words = r.signed ? [] : ['producer', 'place', ...topDrafts(form).flatMap(x => allFields({ parts: [{ items: [{ fields: [x] }] }] }).map(y => y.id))].filter(k => (a[k] || '') !== (r.answers[k] || ''));
+    const changed = Object.keys(v).filter(k => v[k] !== was(k)), words = r.signed ? [] : ['producer', 'place', 'creator', ...topDrafts(form).flatMap(x => allFields({ parts: [{ items: [{ fields: [x] }] }] }).map(y => y.id))].filter(k => (a[k] || '') !== (r.answers[k] || ''));
     if (!changed.length && !words.length) { location.hash = back; return; }
     if (!v.invitee) return toast('Add a name for the invitation.');
     if (had && (!v.legal || !v.dob)) return toast('A legal name and date of birth are needed.');
     if (v.email && !validEmail(v.email)) return toast('Check the email address, or leave it empty.');
     if (['idType', 'idIssuer'].some(k => changed.includes(k)) && v.idIssuer && !usIssuer(v.idIssuer)) return toast('Choose the US state that issued the ID, or United States.');
-    const resign = r.signed && (changed.includes('legal') || changed.includes('stage')), recheck = idChecked(r) && changed.some(k => ['legal', 'dob', 'idType', 'idIssuer', 'idNumber', 'idExpiry'].includes(k));
-    if ((resign || recheck) && !await ask({ title: 'Save these changes?', text: [resign && `The name is part of the signed release. Version ${r.version} stays as it is, and a new version needs both signatures.`, recheck && 'You need to check the original ID again.', 'The shoot isn’t ready to film until that’s done.'].filter(Boolean).join(' '), action: resign ? 'Save and start new version' : 'Save' })) return;
+    const onExtra = r.extra && changed.some(k => ['dob', 'idType', 'idIssuer', 'idNumber'].includes(k)), resign = r.signed && (changed.includes('legal') || changed.includes('stage') || onExtra), recheck = idChecked(r) && changed.some(k => ['legal', 'dob', 'idType', 'idIssuer', 'idNumber', 'idExpiry'].includes(k));
+    if ((resign || recheck) && !await ask({ title: 'Save these changes?', text: [resign && `${onExtra ? `These details are on the signed ${form.extra.name}` : 'The name is part of the signed release'}. Version ${r.version} stays as it is, and a new version needs both signatures.`, recheck && 'You need to check the original ID again.', 'The shoot isn’t ready to film until that’s done.'].filter(Boolean).join(' '), action: resign ? 'Save and start new version' : 'Save' })) return;
     let x = r;
     if (linked(r)) {
       if (!await ask({ title: 'Send a new link after this?', text: 'Their link shows the old details. Saving turns it off, and you can make a new one next.', action: 'Save and turn off link' })) return;
@@ -84,7 +84,7 @@ export function editPage(id, render) {
     h('p', { class: 'sub' }, folderName(r)),
     !r.me && f('invitee', { hint: 'A first name or stage name.' }),
     had && [f('legal', { hint: r.signed ? 'Changing this needs a new signed version of the release.' : 'Exactly as it appears on their ID.' }), f('dob', { type: 'date' }), f('stage', { hint: r.signed && 'Changing this needs a new signed version too.' }), f('otherNames', { rows: 2 }), f('email', { type: 'email' }), idKind(v.idType, x => { v.idType = x; }), idFrom(v.idIssuer, x => { v.idIssuer = x; }), f('idNumber'), f('idExpiry', { type: 'date' })],
-    !r.signed && [h('h2', null, 'On the release'), ...['producer', 'place'].map(k => field(label(k), a[k], x => { a[k] = x; })), terms(form, a)],
+    !r.signed && [h('h2', null, 'On the release'), ...['producer', 'place'].map(k => field(label(k), a[k], x => { a[k] = x; })), !r.me && account(form, a), terms(form, a)],
     !had && h('p', { class: 'sub' }, 'They fill in their own name, birth date and ID.'),
     h('button', { class: 'main', onclick: save }, 'Save changes'))];
 }
@@ -129,15 +129,17 @@ function startHere() {
 }
 // What goes on every release. It's kept with the locked records, because it includes your legal name.
 const draftsIn = form => allFields(form).filter(f => f.by === 'draft'), topDrafts = form => form.parts.flatMap(p => p.items).flatMap(i => i.fields || []).filter(f => f.by === 'draft');
-const usualFor = (doc, me) => { const last = !me && vault.records.filter(r => r.shoot === doc.id && !r.me).at(-1)?.answers; return Object.fromEntries(['place', ...draftsIn(formOf(doc)).map(f => f.id)].map(k => [k, last?.[k] || vault.usual[k] || ''])); };
-const remember = (form, a) => { for (const k of ['place', ...draftsIn(form).map(f => f.id)]) if (!vault.usual[k] && a[k]) vault.usual[k] = a[k]; };
+const usualFor = (doc, me) => { const last = !me && vault.records.filter(r => r.shoot === doc.id && !r.me).at(-1)?.answers; return Object.fromEntries(['place', ...(!me && formOf(doc).extra ? ['creator'] : []), ...draftsIn(formOf(doc)).map(f => f.id)].map(k => [k, last?.[k] || vault.usual[k] || ''])); };
+const remember = (form, a) => { for (const k of ['place', 'creator', ...draftsIn(form).map(f => f.id)]) if (!vault.usual[k] && a[k]) vault.usual[k] = a[k]; };
+// Your account name goes on the site's own form, which your co-stars sign.
+const account = (form, a) => form.extra && field(form.extra.creator, a.creator, v => { a.creator = v; }, { hint: `For the ${form.extra.name}. If it’s empty, the form uses your legal name.` });
 // Payment and similar terms, as written or chosen by the producer.
 const terms = (form, a) => topDrafts(form).map(f => f.options ? h('div', { class: 'terms' }, h('h3', null, form.parts.flatMap(p => p.items).find(i => i.fields?.includes(f)).text || f.label), input(f, a, () => {})) : field(f.label, a[f.id], v => { a[f.id] = v; }, { rows: 3, hint: 'They can suggest a change. You see it before you sign.' }));
 function formBox() {
   const f = formOf(), points = f.parts.flatMap(p => p.items).filter(i => i.n).length, ask = k => allFields(vault.form).find(x => x.id === k).label;
-  return h('section', null, h('h2', null, 'Your release form'), h('p', { class: 'sub' }, `${f.title} is loaded, with ${plural(points, 'numbered point')}, signatures and an age record. Every shoot gets it by itself, so you don’t need to import it again.`),
+  return h('section', null, h('h2', null, 'Your release form'), h('p', { class: 'sub' }, `${f.title} is loaded, with ${plural(points, 'numbered point')}, signatures and an age record.${f.extra ? ` Co-stars also sign the ${f.extra.name} when the footage may go on that site.` : ''} Every shoot gets it by itself, so you don’t need to import it again.`),
     h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/form/main' }, 'Edit the form')),
-    h('details', { class: 'fold' }, h('summary', null, 'Your usual details'), h('div', { class: 'task' }, h('p', { class: 'sub' }, 'These are filled in on every new release. You can change them each time.'), field(ask('producer'), vault.me || '', v => { vault.me = v.trim() || null; }), field(ask('place'), vault.usual.place, v => { vault.usual.place = v; }), terms(f, vault.usual))),
+    h('details', { class: 'fold' }, h('summary', null, 'Your usual details'), h('div', { class: 'task' }, h('p', { class: 'sub' }, 'These are filled in on every new release. You can change them each time.'), field(ask('producer'), vault.me || '', v => { vault.me = v.trim() || null; }), field(ask('place'), vault.usual.place, v => { vault.usual.place = v; }), account(f, vault.usual), terms(f, vault.usual))),
     h('details', { class: 'fold' }, h('summary', null, 'How long to keep records'), h('div', { class: 'task' }, h('p', { class: 'sub' }, 'Keep each record for seven years after its last change. If you stop making content, also keep it for five years from the day you stop.'), field('The day you stopped, if you have', vault.usual.stopped, v => { vault.usual.stopped = v; }, { type: 'date' }))));
 }
 
@@ -206,7 +208,7 @@ export function invitePage(id, render) {
     h('p', { class: 'sub' }, `For ${doc.name}, ${doc.date ? shortDate(doc.date) : 'no date set yet'}. They read the shot list and release, sign, and add their ID, on their own phone or on this device.`),
     bareShots(doc),
     field('What should the page call them?', '', v => { o.invitee = v; }, { hint: 'A first name or stage name.' }),
-    ...['producer', 'place'].map(k => field(label(k), a[k], v => { a[k] = v; })), terms(form, a),
+    ...['producer', 'place'].map(k => field(label(k), a[k], v => { a[k] = v; })), account(form, a), terms(form, a),
     h('p', { class: 'sub' }, doc.form ? 'This shoot has its own version of the release.' : 'This shoot uses your main release form.', ' ', h('a', { href: '#/form/' + id }, 'See or change it')),
     h('button', { class: 'main', onclick: () => {
       if (!o.invitee.trim()) return toast('Add a name for the invitation.');
@@ -222,7 +224,7 @@ export function recordPage(id, render) {
   if (!r || !vault.open) return null;
   const doc = shootOf(r), changed = Object.keys(r.drafts || {}).filter(k => (r.drafts[k] || '') !== (r.answers[k] || ''));
   const form = formFor(r), label = k => allFields(form).find(f => f.id === k)?.label || k, said = (k, v) => answerText(allFields(form).find(f => f.id === k), v), flagged = (doc?.shots || []).map((x, i) => [i + 1, x, r.shots[x.id]]).filter(x => x[2] === 'no' || x[2] === 'talk');
-  const locked = !!(r.signed && r.countersigned), left = r.sentAt ? unsettled(r) : [];
+  const locked = !!(r.signed && r.countersigned), left = r.sentAt ? unsettled(r) : [], due = extraDue(r);
   const again = async () => {
     if (!await ask({ title: 'Make a new version?', text: `Version ${r.version} stays in the folder unchanged. The new one needs both signatures, and the shoot isn’t ready to film until it has them.`, action: 'Make new version' })) return;
     await newVersion(r); nextSigning(r);
@@ -278,9 +280,10 @@ export function recordPage(id, render) {
     r.sentAt && !r.shown && !r.me && h('p', { class: 'sub' }, 'This version was signed before shot answers became part of the release. It still counts, and their answers are kept in this record. A new version would include them.'),
     h('h2', null, 'Photo ID'), !usId(r) && h('p', { class: 'care' }, `${r.idIssuer ? `“${r.idIssuer}” doesn’t look like a US issuer.` : 'No issuer is filled in.'} For filming in the US, use a US driver license, state ID or US passport. Correct it under Edit details if it was typed another way.`), h('div', { class: 'ids' }, idPhoto(r, 'front'), idPhoto(r, 'back')),
     !idChecked(r) && checkBox(),
-    h('h2', null, 'Release'), h('details', { class: 'fold' }, h('summary', null, `Version ${r.version}, ${locked ? 'signed and locked' : 'waiting for your signature'}`), releaseView(r)),
+    h('h2', null, 'Release'), h('details', { class: 'fold' }, h('summary', null, `Version ${r.version}, ${locked ? 'signed and locked' : 'waiting for your signature'}${r.extra ? `. Includes the ${form.extra.name}` : ''}`), releaseView(r)),
+    r.signed && !r.off && due && !extraSigned(r) && h('div', { class: 'care' }, h('b', null, `The ${due.name} isn’t signed`), h('p', null, 'This release was signed without it. A new version includes both, and they sign again.'), h('div', { class: 'row' }, h('button', { class: 'main', onclick: again }, 'Start a new version'))),
     !locked && signBox(),
-    locked && h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: save({}, r.version, 'release') }, 'Performer’s copy'), h('button', { class: 'quiet', onclick: save({ age: true }, r.version, 'release-and-age-record') }, 'Your copy, with the age record'), h('button', { class: 'quiet', onclick: again }, 'Change the release')),
+    locked && h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: save({}, r.version, 'release') }, 'Performer’s copy'), h('button', { class: 'quiet', onclick: save({ age: true }, r.version, 'release-and-age-record') }, 'Your copy, with the age record'), r.extra && h('button', { class: 'quiet', onclick: async () => { try { await saveFile(pdfName(r, r.version, 'site-form'), await extraPdf(r)); } catch (e) { toast(e.message); } } }, `${form.extra.name} PDF`), h('button', { class: 'quiet', onclick: again }, 'Change the release')),
     (r.old || []).some(o => o.locked || o.half) && h('div', null, h('h3', null, 'Earlier versions'), h('div', { class: 'row' }, r.old.filter(o => o.locked || o.half).map(o => h('button', { class: 'quiet', onclick: save({ locked: o.locked || o.half }, o.version, 'release') }, `Version ${o.version} PDF${o.locked ? '' : ', signed only by them'}`)))),
     h('h2', null, 'Age record'), h('p', { class: 'sub' }, 'Stored apart from the release and everything else. Your folder only shows them together.'),
     h('details', { class: 'fold' }, h('summary', null, 'Open age record'), ageView(r)),

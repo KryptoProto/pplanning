@@ -1,11 +1,12 @@
 // Locks a signed release and turns it into a PDF. What both people signed is kept word for word, so later edits can't reach it.
 import { vault, formFor, now, log, shortDate, when, SAID } from './records.js';
+import { pointText } from './formparts.js';
 import { Pdf, plain } from './pdf.js';
 
 const hash = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const sorted = v => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v;
 // The shots as they were shown, each with its answer, are part of what is signed. A release signed before that has no list, and its fingerprint stays as it was.
-const signedPart = r => ({ version: r.version, form: formFor(r), answers: r.answers, ...(r.shown && { shots: r.shown.map(x => ({ ...x, said: r.shots[x.id] })) }) });
+const signedPart = r => ({ version: r.version, form: formFor(r), answers: r.answers, ...(r.shown && { shots: r.shown.map(x => ({ ...x, said: r.shots[x.id] })) }), ...(r.extra && { extra: r.extra }) });
 const wording = r => JSON.stringify(sorted(signedPart(r)));
 
 export const signedHash = r => hash(wording(r));
@@ -56,6 +57,25 @@ async function agePages(pdf, r, f, photos) {
 }
 export const ageValues = r => ({ legal: r.legal, dob: r.dob && shortDate(r.dob), others: r.others, idKind: [r.idType, r.idIssuer].filter(Boolean).join(', '), idNumber: r.idNumber, idExpiry: r.idExpiry && shortDate(r.idExpiry), checkedAt: r.checked && zone(r.checked.at), made: r.answers.date && shortDate(r.answers.date), titles: r.files.map(x => x.name).join('\n'), links: r.files.map(x => x.links).filter(Boolean).join('\n') });
 
+// The site's own form, filled in. Only the co-star signs it.
+export const extraBlanks = (extra, facts) => extra.intro.replace('{creator}', facts.creator);
+export const extraRow = (k, v) => k === 'dob' ? v && shortDate(v) : v;
+async function extraPart(pdf, form, x) {
+  const e = form.extra;
+  await pdf.text(e.title, { size: 16, bold: true, after: 8 }); await pdf.text(extraBlanks(e, x.facts), { after: 6 });
+  for (const p of e.points) await pdf.text(`• ${p}`, { indent: 12, after: 4 });
+  pdf.space(6); await pdf.text(e.idTitle, { bold: true, after: 5, keep: 40 });
+  for (const [k, l] of e.rows) await pdf.text(`${l}: ${extraRow(k, x.facts[k]) || 'Left blank'}`, { after: 3 });
+  pdf.space(6); await pdf.text(e.end, { after: 10 });
+  await signature(pdf, e.sign, x.signed);
+}
+export async function extraPdf(r) {
+  if (r.locked && r.locked.hash !== await hash(r.locked.content)) throw new Error('This release no longer matches its fingerprint, so no PDF was made.');
+  const c = content(r), pdf = new Pdf({ title: c.form.extra.title, band: vault.practice ? 'PRACTICE COPY WITH MADE-UP DETAILS, NOT A REAL RELEASE' : '', foot: `Signed with release version ${c.version}` });
+  await extraPart(pdf, c.form, c.extra);
+  return pdf.blob();
+}
+
 // The performer's copy never includes the age record. `locked` can be an earlier version from the same folder.
 export async function releasePdf(r, { age = false, locked = r.locked, photos = [] } = {}) {
   if (locked && locked.hash !== await hash(locked.content)) throw new Error('This release no longer matches its fingerprint, so no PDF was made.');
@@ -67,7 +87,8 @@ export async function releasePdf(r, { age = false, locked = r.locked, photos = [
     if (p.title) { pdf.space(6); await pdf.text(p.title, { size: 14, bold: true, after: 6, keep: 40 }); }
     for (const i of p.items) {
       const indent = i.n ? 20 : 0;
-      if (i.text) await pdf.text(`${i.n ? i.n + '. ' : ''}${i.text}`, { keep: i.fields ? 20 : 0 });
+      const text = pointText(f, i, c.answers);
+      if (text) await pdf.text(`${i.n ? i.n + '. ' : ''}${text}`, { keep: i.fields ? 20 : 0 });
       for (const [j, x] of (i.fields || []).entries()) await put(pdf, x, c.answers, indent, !i.text && i.n && j === 0 ? `${i.n}. ` : '');
     }
   }
@@ -81,6 +102,7 @@ export async function releasePdf(r, { age = false, locked = r.locked, photos = [
   }
   pdf.space(8); await pdf.text(f.sign.title, { size: 14, bold: true, after: 6, keep: 130 }); await pdf.text(f.sign.text, { after: 12 });
   await signature(pdf, f.sign.performer, c.signed); await signature(pdf, f.sign.producer, c.countersigned);
+  if (c.extra) { pdf.page(); await extraPart(pdf, f, c.extra); }
   if (age) await agePages(pdf, r, f.age, photos);
   return pdf.blob();
 }

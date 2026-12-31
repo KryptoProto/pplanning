@@ -1,13 +1,27 @@
 // Records while they are unlocked. They live in memory only, and locker.js keeps the encrypted copy.
-import { uid, listText, safeUrl } from './ui.js';
+import { uid, listText, safeUrl, today } from './ui.js';
 import * as store from './store.js';
-import { inUse } from './formparts.js';
+import { inUse, wantsExtra } from './formparts.js';
 import { usIssuer } from './idcard.js';
 
 export const vault = { open: false, demo: false, handed: null, records: [], me: null, inbox: null, get practice() { return this.demo; }, get form() { return store.get('library')?.form || null; }, usual: {} };
 // A shoot uses the main form unless it was given its own. Once someone signs, their copy never changes.
 export const formOf = doc => inUse(doc?.form || vault.form);
-export const formFor = r => r.form || { ...formOf(shootOf(r)), shoot: shootName(r) };
+export function formFor(r) {
+  if (r.form) return r.form;
+  const f = { ...formOf(shootOf(r)), shoot: shootName(r) };
+  if (r.me) delete f.extra; // The site's own form is for the people you film with, so you don't sign it yourself.
+  return f;
+}
+// What the site's own form says about this person. It's copied when they sign, so later edits can't change what was signed.
+export const extraFacts = r => ({ creator: (r.answers.creator || r.answers.producer || '').trim(), ...Object.fromEntries(['idType', 'legal', 'dob', 'idNumber', 'idIssuer'].map(k => [k, r[k] || ''])) });
+export const extraSigned = r => !!r.extra?.signed && Object.entries(extraFacts(r)).every(([k, v]) => r.extra.facts[k] === v);
+// A release signed before you added that form needs it only for shoots still to come.
+export function extraDue(r) {
+  if (r.me) return null;
+  const f = r.form && !r.form.extra && shootOf(r) && filmDate(r) >= today() ? formOf(shootOf(r)) : formFor(r);
+  return wantsExtra(f, r.answers) ? f.extra : null;
+}
 export const now = () => new Date().toISOString();
 export const when = t => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 export const shortDate = d => { if (!d) return 'No date'; const [y, m, n] = d.split('-').map(Number); return new Date(y, m - 1, n).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).replace(',', ''); };
@@ -48,12 +62,13 @@ const shotFix = r => {
 // What every performer needs. There is no way to skip one.
 export function checks(r) {
   // The birth date on the ID's barcode counts too, so a wrong typed date can't pass someone who is under 18.
-  const d = filmDate(r), scanned = !r.scan?.dob || adultOn(r.scan.dob, d);
+  const d = filmDate(r), scanned = !r.scan?.dob || adultOn(r.scan.dob, d), extra = extraDue(r);
   return [
     { ok: idChecked(r), text: 'Original ID checked', fix: r.checked ? 'Details changed after the check, so check it again' : r.sentAt ? 'Check the original ID' : 'Waiting for their details' },
     { ok: adultOn(r.dob, d) && scanned, text: '18 or older on the filming date', fix: !r.dob ? 'No date of birth yet' : !d ? 'Set the filming date' : adultOn(r.dob, d) ? 'The barcode on their ID says under 18' : 'Under 18 on the filming date' },
     { ok: idValidOn(r.idExpiry, d), text: 'ID valid on the filming date', fix: !r.idExpiry ? 'No ID yet' : !d ? 'Set the filming date' : 'ID expires before filming' },
     { ok: !!(r.signed && r.countersigned) && r.answers.date === d, text: 'Release signed by both of you', fix: !r.signed ? 'Needs their signature' : !r.countersigned ? 'Needs your signature' : 'The signed release is for a different filming date, so make a new version' },
+    ...(extra ? [{ ok: extraSigned(r), text: `${extra.name} signed`, fix: r.signed ? 'Start a new version so they can sign it' : 'Needs their signature' }] : []),
     ...(r.me || !shootOf(r) ? [] : [{ ok: !!r.sentAt && !unsettled(r).length, text: 'Every shot has an OK or a No', fix: shotFix(r) }]),
   ];
 }
